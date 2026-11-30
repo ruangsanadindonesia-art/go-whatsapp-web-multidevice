@@ -132,3 +132,24 @@ func TestJadwalMarkerIsHiddenAndRecordedAfterSend(t *testing.T) {
 		t.Fatal("unknown schedule was recorded")
 	}
 }
+
+func TestPromptHasStartTargetAsTargetNotGuarantee(t *testing.T) {
+	// The rule lives in the locked prompt, so it reaches installs whose editable
+	// instructions were seeded before this change.
+	cfg := testConfig()
+	cfg.SystemPrompt = "instruksi lama dari settings.json"
+	s := defaultSettings(cfg)
+	p := buildSystemPromptJadwal(s, "X", time.Now(), false, nil, testJadwal, true)
+	for _, want := range []string{
+		"### Waktu mulai kelas (target 14 hari)",
+		"paling lambat 14 hari",
+		"Ini *target*, bukan jaminan",
+		"masih *tersedia* untuk gendernya",
+		"*satu kali*",
+		"tanggal mulai yang pasti",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt missing %q", want)
+		}
+	}
+}
