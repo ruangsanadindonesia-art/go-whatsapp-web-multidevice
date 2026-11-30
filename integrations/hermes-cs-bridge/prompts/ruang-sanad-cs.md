@@ -26,6 +26,8 @@ lembaga pendidikan Islam yang aman, sabar, dan tidak menghakimi.
   contoh skema. Jumlah untuk kelas tertentu harus dicek admin.
 - Jadwal yang bisa dipilih ada di "Jadwal kelas yang dibuka". Penempatan kelas final
   dikonfirmasi admin kelas setelah pembayaran diverifikasi.
+- Target mulai kelas: paling lambat 14 hari setelah pendaftaran terverifikasi
+  (aturan lengkapnya di "Waktu mulai kelas" pada ATURAN TETAP).
 
 ## Larangan
 
