@@ -28,6 +28,7 @@ type Bridge struct {
 	settings *SettingsStore
 	events   EventSink    // lead events for the Dashboard CRM; nil = off
 	jadwal   JadwalSource // class schedules from the Dashboard; nil = off
+	learning *LearningStore // cases/lessons learned from admin replies; nil = off
 	log      *slog.Logger
 	now      func() time.Time
 	ctx      context.Context
@@ -48,6 +49,7 @@ type chat struct {
 	lastInbound time.Time
 	hits     []time.Time
 	notified bool // rate-limit notice already sent in this window
+	history  []Turn // recent turns for learning from admin replies (memory only)
 }
 
 // webhookEvent is the subset of the GOWA webhook payload the bridge needs.
@@ -205,6 +207,9 @@ func (b *Bridge) handleEvent(ev webhookEvent) {
 			map[string]any{"wa_message_id": id, "body": text, "media_type": mediaKind(p), "sender": "admin"})
 		b.pause(ref, now.Add(s.PauseDuration()), "admin membalas dari HP")
 		b.dropPending(chatID)
+		if !ref.skipCRM {
+			b.learnFromAdmin(chatID, text, now)
+		}
 		b.log.Info("admin took over chat; AI paused", "chat", chatID, "for", s.PauseDuration())
 		return
 	}
@@ -249,6 +254,15 @@ func (b *Bridge) handleEvent(ev webhookEvent) {
 		at := messageTime(p, now)
 		b.emit(ref, "message.in", eventIDFor("in", id), at,
 			map[string]any{"wa_message_id": id, "body": text, "media_type": kind})
+		if info, ok := detectLeadSource(p, text, s, now); ok {
+			b.store.SetLeadSource(chatID, info)
+			b.log.Info("lead source detected", "chat", chatID, "source", info.Source, "ad", info.AdID)
+		}
+		if text != "" {
+			b.remember(chatID, "lead", text, at)
+		} else if kind != "" {
+			b.remember(chatID, "lead", "["+kind+"]", at)
+		}
 		if paymentSent && (kind == "gambar" || kind == "dokumen") {
 			b.emit(ref, "proof.received", eventIDFor("proof", id), at, map[string]any{"media_type": kind})
 		}
@@ -427,7 +441,11 @@ func (b *Bridge) flush(chatID string, c *chat) {
 	userText := truncate(joined, b.cfg.MaxMessageChars)
 
 	jadwal, _, jadwalOK := b.jadwalList()
-	system := buildSystemPromptJadwal(s, name, now, b.store.PaymentSentRecently(chatID, now), b.store.RecentOutbound(chatID, now), jadwal, jadwalOK)
+	extra := promptExtra{lessons: b.learning.ActiveLessons()}
+	if info, ok := b.store.LeadSource(chatID, now); ok {
+		extra.leadSource = &info
+	}
+	system := buildSystemPromptFull(s, name, now, b.store.PaymentSentRecently(chatID, now), b.store.RecentOutbound(chatID, now), jadwal, jadwalOK, extra)
 	session := b.sessionID(chatID, phone)
 	var reply string
 	var err error
@@ -466,6 +484,10 @@ func (b *Bridge) flush(chatID string, c *chat) {
 	sentID := ""
 	if out.Text != "" {
 		sentID = b.sendLead(ref, out.Text)
+	}
+	if sentID != "" {
+		b.store.CountAITurn(chatID)
+		b.remember(chatID, "ai", out.Text, b.now())
 	}
 	for _, img := range out.Images {
 		b.sendImage(ref, img)

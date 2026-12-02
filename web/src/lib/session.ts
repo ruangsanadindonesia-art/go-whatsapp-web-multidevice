@@ -6,6 +6,8 @@ export interface Identity {
   username: string
   role: Role
   devices: string[] // allowed devices for CS; empty for admin (all)
+  /** Server-rendered admin pages available to this account (absent on older servers). */
+  pages?: { cs_ai: boolean; integrations: boolean }
 }
 export interface Device {
   id: string

@@ -36,7 +36,7 @@ button.btn{border:1px solid var(--line);background:var(--card);color:var(--text)
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
 button.danger{color:var(--danger)}
 button:disabled{opacity:.55;cursor:default}
-.pkg{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;display:grid;grid-template-columns:90px 1fr 1fr 1.4fr;gap:8px}
+.pkg{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;display:grid;grid-template-columns:90px 1fr 1fr 1fr 1.4fr;gap:8px}
 .pkg label{margin:0 0 2px;font-size:12px;color:var(--muted);font-weight:600}
 .pkg .foot{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center}
 @media (max-width:560px){.pkg{grid-template-columns:1fr 1fr}}
@@ -55,6 +55,13 @@ code{background:var(--bg);padding:1px 5px;border-radius:5px;font-size:12px}
 .msg.err{color:var(--danger)}.msg.ok{color:var(--accent)}.msg.dirty{color:var(--warn)}
 pre{white-space:pre-wrap;word-break:break-word;background:var(--bg);padding:10px;border-radius:8px;font-size:12px;max-height:420px;overflow:auto}
 details summary{cursor:pointer;color:var(--accent);font-size:14px}
+.badge{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--line);color:var(--muted);margin-left:6px}
+.badge.active{background:var(--accent-weak);color:var(--accent)}.badge.draft{background:#fff4e5;color:var(--warn)}
+.turn{font-size:13px;margin:2px 0;white-space:pre-wrap}.turn b{font-size:11px;color:var(--muted);margin-right:4px}
+.turn.admin{background:var(--accent-weak);border-radius:6px;padding:4px 6px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+select{padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--input);color:var(--text);font:inherit}
+body.embedded header .bar{display:none}
 </style>
 </head>
 <body>
@@ -64,6 +71,8 @@ details summary{cursor:pointer;color:var(--accent);font-size:14px}
     <button data-tab="status" class="active">Status</button>
     <button data-tab="data">Paket &amp; Pembayaran</button>
     <button data-tab="knowledge">Knowledge Produk</button>
+    <button data-tab="sources">Sumber Lead</button>
+    <button data-tab="learning">Belajar dari Admin</button>
     <button data-tab="instr">Instruksi</button>
     <button data-tab="media">Galeri Gambar</button>
     <button data-tab="ops">Operasional</button>
@@ -88,6 +97,7 @@ details summary{cursor:pointer;color:var(--accent);font-size:14px}
     <div class="card">
       <h2>Paket &amp; harga</h2>
       <p class="hint">Kode dipakai AI untuk memilih nominal di info pembayaran. Huruf kecil/angka, contoh <code>1x</code>.</p>
+      <p class="hint">Paket dua harga (mis. <b>Keluarga Mengaji</b>: bulan pertama Rp1.500.000 termasuk buku, bulan ke-2 dst Rp1.200.000): isi <b>Harga bulan ke-2 dst</b>. AI menjelaskan kedua harga; info pembayaran selalu menagih harga bulan pertama. Kosongkan bila harganya sama setiap bulan.</p>
       <div id="packages"></div>
       <button class="btn" id="addPkg">+ Tambah paket</button>
     </div>
@@ -111,6 +121,48 @@ details summary{cursor:pointer;color:var(--accent);font-size:14px}
       <p class="hint">Kelola banyak program terpisah dari paket harga. Produk baru berstatus draft dan tidak digunakan AI. Setelah fakta, manfaat, dan Big Why direview, aktifkan dan tekan Simpan. Kode paket harus sesuai tab Paket &amp; Pembayaran.</p>
       <div id="knowledgeProducts"></div>
       <button class="btn" id="addKnowledge">+ Tambah produk</button>
+    </div>
+  </section>
+
+  <section id="tab-sources">
+    <div class="card">
+      <h2>Aturan per sumber lead</h2>
+      <p class="hint">Lead dari <b>iklan CTWA</b> dikenali otomatis dari data iklan yang dilampirkan WhatsApp. Lead dari <b>LPWA</b> (landing page → WhatsApp) dikenali dari teks pemicu di bawah. Selain itu dianggap <b>organik/lainnya</b>. Saat edukasi wajib aktif, AI tidak mengirim form/rekening sebelum memberi edukasi minimal N balasan, kecuali lead tanya harga (dijawab langsung) atau tegas ingin daftar.</p>
+      <div id="sourceRules"></div>
+    </div>
+    <div class="card">
+      <h2>Teks pemicu LPWA</h2>
+      <p class="hint">Pesan otomatis dari tombol WhatsApp di landing page, satu per baris (min. 4 karakter, tidak peka huruf besar/kecil). Contoh: <code>Halo, saya dari website Ruang Sanad</code>.</p>
+      <textarea id="lpwa_triggers" style="min-height:90px"></textarea>
+    </div>
+    <div class="card">
+      <details id="sourcePreviewBox"><summary>Pratinjau instruksi untuk sumber tertentu</summary>
+        <p class="hint">Berdasarkan pengaturan yang <b>sudah disimpan</b>. <select id="sourcePreviewSel"><option value="ctwa">Lead CTWA</option><option value="lpwa">Lead LPWA</option><option value="">Organik</option></select></p>
+        <pre id="sourcePreview"></pre></details>
+    </div>
+  </section>
+
+  <section id="tab-learning">
+    <div class="card">
+      <h2>Belajar dari balasan admin</h2>
+      <p class="hint">Setiap kali admin membalas calon santri dari HP CS, percakapannya dicatat sebagai <b>kasus</b>. AI menganalisis kasus menjadi <b>draft pelajaran</b>. Draft <b>tidak dipakai</b> sampai Anda review dan aktifkan. Harga, paket, dan aturan tetap selalu menang atas pelajaran.</p>
+      <label class="switch"><input type="checkbox" id="learn_capture"> Catat balasan admin sebagai kasus</label>
+      <label class="switch"><input type="checkbox" id="learn_auto"> Buat draft pelajaran otomatis</label>
+      <div class="row"><div><label for="learn_after">Analisis otomatis setelah berapa kasus baru</label><input type="number" id="learn_after" min="3" max="100"></div></div>
+      <p class="hint">Pengaturan di atas berlaku setelah <b>Simpan</b>.</p>
+      <div class="btns"><button class="btn primary" id="analyzeNow" type="button">Analisis kasus baru sekarang</button><button class="btn" id="reloadLearning" type="button">↻ Muat ulang</button></div>
+      <p class="small" id="learnInfo"></p>
+    </div>
+    <div class="card">
+      <h2>Pelajaran</h2>
+      <p class="hint">Edit isi bila perlu, lalu <b>Aktifkan</b>. Tombol di kartu pelajaran langsung tersimpan (tidak perlu tombol Simpan bawah).</p>
+      <div id="lessons"></div>
+      <button class="btn" id="addLesson" type="button">+ Tulis pelajaran manual</button>
+    </div>
+    <div class="card">
+      <h2>Kasus terbaru</h2>
+      <p class="hint">Nomor disamarkan. Abaikan kasus yang tidak layak dipelajari (mis. urusan pembayaran pribadi).</p>
+      <div id="cases"></div>
     </div>
   </section>
 
@@ -190,6 +242,7 @@ details summary{cursor:pointer;color:var(--accent);font-size:14px}
   var path = location.pathname.replace(/\/+$/, "");
   var BASE = path.replace(/(\/cs-ai)(\/.*)?$/, "$1") + "/";
   var $ = function(id){ return document.getElementById(id); };
+  if (window.self !== window.top) document.body.classList.add("embedded");
   var settings = null, defaults = null, dirty = false;
 
   function api(method, url, body, isForm){
@@ -218,6 +271,7 @@ details summary{cursor:pointer;color:var(--accent);font-size:14px}
       document.querySelectorAll("#tabs button").forEach(function(x){ x.classList.toggle("active", x === b); });
       document.querySelectorAll("main section").forEach(function(s){ s.classList.toggle("active", s.id === "tab-" + b.dataset.tab); });
       if (b.dataset.tab === "status") loadStatus();
+      if (b.dataset.tab === "learning") loadLearning();
     });
   });
 
@@ -232,7 +286,7 @@ details summary{cursor:pointer;color:var(--accent);font-size:14px}
     numFields.forEach(function(f){ $(f).value = s[f]; });
     $("debounce_seconds").value = (s.debounce_ms || 0) / 1000;
     $("admin_numbers").value = (s.admin_numbers || []).join("\n");
-    renderPackages(); renderKnowledge(); renderMedia();
+    renderPackages(); renderKnowledge(); renderMedia(); renderSources(); renderLearningSettings();
     $("updatedInfo").textContent = s.updated_at && s.updated_at.indexOf("0001") !== 0 ? ("Terakhir disimpan " + fmt(s.updated_at) + " oleh " + (s.updated_by || "-")) : "";
     updatePill();
   }
@@ -248,14 +302,15 @@ details summary{cursor:pointer;color:var(--accent);font-size:14px}
           oninput: function(e){ settings.packages[i][key] = e.target.value; markDirty(); }})]);
       }
       box.appendChild(el("div", {"class": "pkg"}, [field("code", "Kode", "1x"), field("name", "Nama paket", "1× sepekan"),
-        field("price", "Harga", "Rp149.000"), field("detail", "Keterangan", "per bulan, 4 pertemuan"),
+        field("price", "Harga (bulan pertama)", "Rp149.000"), field("price_next", "Harga bulan ke-2 dst (opsional)", "kosong = sama"),
+        field("detail", "Keterangan", "per bulan, 4 pertemuan"),
         el("div", {"class": "foot"}, [el("span", {"class": "small", text: "[[REKENING:" + (p.code || "kode") + "]]"}),
           el("button", {"class": "btn danger", type: "button", text: "Hapus paket", onclick: function(){
             if (!confirm("Hapus paket " + (p.name || p.code) + "?")) return;
             settings.packages.splice(i, 1); renderPackages(); markDirty(); }})])]));
     });
   }
-  $("addPkg").addEventListener("click", function(){ settings.packages.push({code: "", name: "", price: "", detail: ""}); renderPackages(); markDirty(); });
+  $("addPkg").addEventListener("click", function(){ settings.packages.push({code: "", name: "", price: "", price_next: "", detail: ""}); renderPackages(); markDirty(); });
 
 
   function renderKnowledge(){
@@ -318,6 +373,112 @@ details summary{cursor:pointer;color:var(--accent);font-size:14px}
     settings.product_knowledge.push({code:"",name:"",audience:"",needs:"",big_why:"",benefits:"",method:"",evidence:"",limitations:"",package_codes:[],enabled:false});
     renderKnowledge();
     markDirty();
+  });
+
+  var SOURCES = [["ctwa", "Iklan CTWA (Click-to-WhatsApp)"], ["lpwa", "LPWA (landing page → WhatsApp)"], ["other", "Organik / lainnya"]];
+  function renderSources(){
+    var ls = settings.lead_sources || (settings.lead_sources = {ctwa: {}, lpwa: {}, other: {}, lpwa_triggers: []});
+    var box = $("sourceRules"); box.textContent = "";
+    SOURCES.forEach(function(src){
+      var key = src[0], r = ls[key] || (ls[key] = {educate_first: false, min_turns: 0, guidance: ""});
+      var chk = el("input", {type: "checkbox"}); chk.checked = !!r.educate_first;
+      chk.addEventListener("change", function(e){ r.educate_first = e.target.checked; markDirty(); });
+      var num = el("input", {type: "number", min: "0", max: "5"}); num.value = r.min_turns || 0;
+      num.addEventListener("input", function(e){ r.min_turns = parseInt(e.target.value, 10) || 0; markDirty(); });
+      var g = el("textarea", {style: "min-height:70px"}); g.value = r.guidance || "";
+      g.addEventListener("input", function(e){ r.guidance = e.target.value; markDirty(); });
+      box.appendChild(el("div", {"class": "card"}, [el("h2", {text: src[1]}),
+        el("label", {"class": "switch"}, [chk, el("span", {text: "Wajib edukasi dulu sebelum form pendaftaran"})]),
+        el("div", {"class": "row"}, [el("div", {}, [el("label", {text: "Minimal balasan edukasi (0–5)"}), num])]),
+        el("label", {text: "Panduan tambahan untuk AI (opsional)"}), g]));
+    });
+    $("lpwa_triggers").value = (ls.lpwa_triggers || []).join("\n");
+  }
+  $("lpwa_triggers").addEventListener("input", function(e){
+    settings.lead_sources.lpwa_triggers = e.target.value.split("\n").map(function(x){ return x.trim(); }).filter(Boolean); markDirty();
+  });
+  function loadSourcePreview(){
+    var src = $("sourcePreviewSel").value;
+    api("GET", "api/prompt-preview" + (src ? "?source=" + src : "")).then(function(t){
+      var i = t.indexOf("## Sumber lead ini"); $("sourcePreview").textContent = i >= 0 ? t.slice(i) : t; });
+  }
+  $("sourcePreviewBox").addEventListener("toggle", function(){ if ($("sourcePreviewBox").open) loadSourcePreview(); });
+  $("sourcePreviewSel").addEventListener("change", loadSourcePreview);
+
+  function renderLearningSettings(){
+    var l = settings.learning || (settings.learning = {capture: true, auto_analyze: true, auto_after: 10});
+    $("learn_capture").checked = !!l.capture; $("learn_auto").checked = !!l.auto_analyze; $("learn_after").value = l.auto_after || 10;
+  }
+  $("learn_capture").addEventListener("change", function(e){ settings.learning.capture = e.target.checked; markDirty(); });
+  $("learn_auto").addEventListener("change", function(e){ settings.learning.auto_analyze = e.target.checked; markDirty(); });
+  $("learn_after").addEventListener("input", function(e){ settings.learning.auto_after = parseInt(e.target.value, 10) || 0; markDirty(); });
+
+  var STATUS_LABEL = {draft: "Draft", active: "Aktif", archived: "Diarsipkan"};
+  function saveLesson(l, status){
+    var body = {title: l.title, when: l.when, response: l.response, example: l.example, status: status || l.status};
+    var req = l.id ? api("PUT", "api/learning/lessons/" + encodeURIComponent(l.id), body) : api("POST", "api/learning/lessons", body);
+    return req.then(loadLearning).catch(function(e){ alert(e.message); });
+  }
+  function lessonCard(l){
+    var draft = {id: l.id, title: l.title || "", when: l.when || "", response: l.response || "", example: l.example || "", status: l.status || "draft"};
+    function field(key, label, multi){
+      var c = el(multi ? "textarea" : "input", multi ? {style: "min-height:70px"} : {type: "text"}); c.value = draft[key];
+      c.addEventListener("input", function(e){ draft[key] = e.target.value; });
+      return el("div", {}, [el("label", {text: label}), c]);
+    }
+    var head = el("div", {}, [el("b", {text: l.title || "Pelajaran baru"}), el("span", {"class": "badge " + (l.status || "draft"), text: STATUS_LABEL[l.status] || "Draft"}),
+      el("span", {"class": "small", text: l.id ? "  ·  " + (l.source === "ai" ? "draft AI" : "manual") + " · " + fmt(l.updated_at) + " oleh " + (l.updated_by || "-") : ""})]);
+    var btns = [el("button", {"class": "btn", type: "button", text: "Simpan isi", onclick: function(){ saveLesson(draft); }})];
+    if (l.status !== "active") btns.push(el("button", {"class": "btn primary", type: "button", text: "Aktifkan", onclick: function(){ saveLesson(draft, "active"); }}));
+    if (l.id && l.status !== "archived") btns.push(el("button", {"class": "btn", type: "button", text: l.status === "active" ? "Nonaktifkan (arsip)" : "Arsipkan", onclick: function(){ saveLesson(draft, "archived"); }}));
+    if (l.id) btns.push(el("button", {"class": "btn danger", type: "button", text: "Hapus", onclick: function(){
+      if (!confirm("Hapus pelajaran ini?")) return;
+      api("DELETE", "api/learning/lessons/" + encodeURIComponent(l.id)).then(loadLearning).catch(function(e){ alert(e.message); }); }}));
+    return el("div", {"class": "card"}, [head, field("title", "Judul", false), field("when", "Situasi / pemicu", true),
+      field("response", "Cara merespons", true), field("example", "Contoh kalimat (opsional)", true), el("div", {"class": "btns"}, btns)]);
+  }
+  var learnData = null;
+  function renderLearning(){
+    var d = learnData, box = $("lessons"); box.textContent = "";
+    var order = {draft: 0, active: 1, archived: 2};
+    var lessons = (d.lessons || []).slice().sort(function(a, b){ return (order[a.status] || 0) - (order[b.status] || 0); });
+    if (!lessons.length) box.appendChild(el("p", {"class": "hint", text: "Belum ada pelajaran."}));
+    lessons.forEach(function(l){ box.appendChild(lessonCard(l)); });
+    var nNew = (d.cases || []).filter(function(c){ return c.status === "new"; }).length;
+    $("learnInfo").textContent = "Kasus baru: " + nNew + " · Pelajaran aktif: " + lessons.filter(function(l){ return l.status === "active"; }).length +
+      (d.running ? " · Analisis sedang berjalan…" : "") + (d.last_run && d.last_run.indexOf("0001") !== 0 ? " · Analisis terakhir " + fmt(d.last_run) + ": " + (d.last_run_note || "-") : "");
+    var cb = $("cases"); cb.textContent = "";
+    var shown = (d.cases || []).filter(function(c){ return c.status !== "dismissed"; }).slice(0, 30);
+    if (!shown.length) cb.appendChild(el("p", {"class": "hint", text: "Belum ada kasus. Kasus muncul setelah admin membalas calon santri dari HP CS."}));
+    shown.forEach(function(c){
+      var turns = (c.context || []).map(function(t){ return el("div", {"class": "turn"}, [el("b", {text: t.role === "lead" ? "Lead" : t.role === "ai" ? "AI" : "Admin"}), document.createTextNode(t.text)]); });
+      turns.push(el("div", {"class": "turn admin"}, [el("b", {text: "Admin (dipelajari)"}), document.createTextNode(c.admin_reply)]));
+      var btns = [el("button", {"class": "btn", type: "button", text: "Jadikan pelajaran manual", onclick: function(){
+        var lead = (c.context || []).filter(function(t){ return t.role === "lead"; }).map(function(t){ return t.text; }).join(" / ");
+        $("lessons").insertBefore(lessonCard({title: "", when: "Calon santri: " + lead, response: c.admin_reply, example: c.admin_reply, status: "draft"}), $("lessons").firstChild);
+        window.scrollTo({top: $("lessons").offsetTop - 80, behavior: "smooth"}); }})];
+      if (c.status === "new") btns.push(el("button", {"class": "btn", type: "button", text: "Abaikan", onclick: function(){
+        api("POST", "api/learning/cases/" + encodeURIComponent(c.id) + "/dismiss").then(loadLearning).catch(function(e){ alert(e.message); }); }}));
+      cb.appendChild(el("div", {"class": "card"}, [el("div", {"class": "small", text: c.chat + " · " + fmt(c.at) + " · " + (c.status === "new" ? "baru" : "sudah dianalisis")})].concat(turns, [el("div", {"class": "btns"}, btns)])));
+    });
+  }
+  function loadLearning(){
+    return api("GET", "api/learning").then(function(d){ learnData = d; renderLearning(); })
+      .catch(function(e){ $("learnInfo").textContent = "Gagal memuat: " + e.message; });
+  }
+  $("reloadLearning").addEventListener("click", loadLearning);
+  $("addLesson").addEventListener("click", function(){ $("lessons").insertBefore(lessonCard({status: "draft"}), $("lessons").firstChild); });
+  $("analyzeNow").addEventListener("click", function(){
+    var btn = $("analyzeNow"); btn.disabled = true; $("learnInfo").textContent = "Menganalisis… (bisa sampai 1–2 menit)";
+    api("POST", "api/learning/analyze").then(function(){
+      var tries = 0;
+      (function poll(){
+        loadLearning().then(function(){
+          if (learnData && learnData.running && ++tries < 100) { setTimeout(poll, 3000); return; }
+          btn.disabled = false;
+        });
+      })();
+    }).catch(function(e){ alert(e.message); btn.disabled = false; loadLearning(); });
   });
 
   function renderMedia(){

@@ -50,3 +50,29 @@ func TestWebAppMeAdmin(t *testing.T) {
 	require.Equal(t, "admin", me.Role)
 	require.Equal(t, []string{}, me.Devices)
 }
+
+func TestWebAppMePagesFollowServerConfig(t *testing.T) {
+	oldDev, oldCred := config.AppBasicAuthDevices, config.AppBasicAuthCredential
+	oldURL, oldTok, oldInt := config.CSAIAdminURL, config.CSAIAdminToken, config.AppIntegrationsAdminUsersRaw
+	t.Cleanup(func() {
+		config.AppBasicAuthDevices, config.AppBasicAuthCredential = oldDev, oldCred
+		config.CSAIAdminURL, config.CSAIAdminToken, config.AppIntegrationsAdminUsersRaw = oldURL, oldTok, oldInt
+	})
+	config.AppBasicAuthDevices = map[string][]string{"cs": {"dev1"}}
+	config.AppBasicAuthCredential = []string{"admin:pw", "cs:pw"}
+	config.CSAIAdminURL, config.CSAIAdminToken = "http://bridge:8650", "tok"
+	config.AppIntegrationsAdminUsersRaw = "admin"
+
+	admin := webAppMe(t, "admin")
+	require.True(t, admin.Pages.CSAI)
+	require.True(t, admin.Pages.Integrations)
+	cs := webAppMe(t, "cs")
+	require.False(t, cs.Pages.CSAI)
+	require.False(t, cs.Pages.Integrations)
+
+	config.CSAIAdminURL = ""
+	config.AppIntegrationsAdminUsersRaw = "someone-else"
+	admin = webAppMe(t, "admin")
+	require.False(t, admin.Pages.CSAI)
+	require.False(t, admin.Pages.Integrations)
+}

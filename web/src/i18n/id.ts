@@ -6,6 +6,14 @@ export const t = {
     analytics: 'Analisis',
     schedule: 'Jadwal',
     manageDevices: 'Kelola device',
+    csAI: 'CS AI',
+    integrations: 'Integrasi',
+  },
+  embedded: {
+    csAI: { eyebrow: 'Pengaturan', title: 'CS', accent: 'AI' },
+    integrations: { eyebrow: 'Pengaturan', title: 'Integrasi', accent: 'API & MCP' },
+    openFull: 'Buka di tab baru',
+    frameTitle: 'Halaman pengaturan',
   },
   role: { admin: 'Admin', cs: 'CS' },
   device: {

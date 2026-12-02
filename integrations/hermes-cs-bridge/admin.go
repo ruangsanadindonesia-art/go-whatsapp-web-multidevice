@@ -44,6 +44,12 @@ func (b *Bridge) adminRoutes(mux *http.ServeMux) {
 	h("POST "+adminPrefix+"/api/media", b.apiUploadMedia)
 	h("DELETE "+adminPrefix+"/api/media/{code}", b.apiDeleteMedia)
 	h("GET "+adminPrefix+"/media/{code}", b.apiServeMedia)
+	h("GET "+adminPrefix+"/api/learning", b.apiGetLearning)
+	h("POST "+adminPrefix+"/api/learning/analyze", b.apiAnalyzeLearning)
+	h("POST "+adminPrefix+"/api/learning/lessons", b.apiSaveLesson)
+	h("PUT "+adminPrefix+"/api/learning/lessons/{id}", b.apiSaveLesson)
+	h("DELETE "+adminPrefix+"/api/learning/lessons/{id}", b.apiDeleteLesson)
+	h("POST "+adminPrefix+"/api/learning/cases/{id}/dismiss", b.apiDismissCase)
 }
 
 func (b *Bridge) adminAuth(next http.HandlerFunc) http.Handler {
@@ -92,7 +98,7 @@ func jsonErr(w http.ResponseWriter, status int, msg string) {
 func (b *Bridge) adminPage(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy",
-		"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+		"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'self'")
 	_, _ = w.Write(adminHTML)
 }
 
@@ -161,10 +167,14 @@ func (b *Bridge) apiStatus(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (b *Bridge) apiPromptPreview(w http.ResponseWriter, _ *http.Request) {
+func (b *Bridge) apiPromptPreview(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	jadwal, _, jadwalOK := b.jadwalList()
-	_, _ = io.WriteString(w, buildSystemPromptJadwal(b.settings.Get(), "Contoh Nama", b.now(), false, nil, jadwal, jadwalOK))
+	extra := promptExtra{lessons: b.learning.ActiveLessons()}
+	if src := r.URL.Query().Get("source"); src == "ctwa" || src == "lpwa" {
+		extra.leadSource = &LeadSourceInfo{Source: src, AdTitle: "Contoh judul iklan", At: b.now()}
+	}
+	_, _ = io.WriteString(w, buildSystemPromptFull(b.settings.Get(), "Contoh Nama", b.now(), false, nil, jadwal, jadwalOK, extra))
 }
 
 func (b *Bridge) apiDeletePause(w http.ResponseWriter, r *http.Request) {

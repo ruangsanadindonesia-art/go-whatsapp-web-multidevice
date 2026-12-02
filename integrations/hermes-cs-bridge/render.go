@@ -148,7 +148,7 @@ func validCaptionPrices(caption string, s Settings) bool {
 		digits := onlyPriceDigits(mentioned)
 		matched := false
 		for _, p := range s.Packages {
-			if digits != "" && digits == onlyPriceDigits(p.Price) {
+			if digits != "" && (digits == onlyPriceDigits(p.Price) || (p.PriceNext != "" && digits == onlyPriceDigits(p.PriceNext))) {
 				matched = true
 				break
 			}

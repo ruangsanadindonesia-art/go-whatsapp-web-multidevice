@@ -36,6 +36,18 @@ describe('AppShell', () => {
     expect(screen.getAllByText('Kelola device')).toHaveLength(2)
   })
 
+  it('shows CS AI and integrations menus only when the server allows them', () => {
+    renderShell({ username: 'admin', role: 'admin', devices: [], pages: { cs_ai: true, integrations: true } })
+    expect(screen.getAllByText('CS AI')).toHaveLength(2)
+    expect(screen.getAllByText('Integrasi')).toHaveLength(2)
+    cleanup()
+    renderShell({ username: 'admin', role: 'admin', devices: [], pages: { cs_ai: false, integrations: true } })
+    expect(screen.queryAllByText('CS AI')).toHaveLength(0)
+    cleanup()
+    renderShell({ username: 'admin', role: 'admin', devices: [] })
+    expect(screen.queryAllByText('Integrasi')).toHaveLength(0)
+  })
+
   it('shows no device picker for a single device', () => {
     renderShell({ username: 'cs', role: 'cs', devices: ['cs-ai'] })
     expect(screen.queryAllByRole('combobox')).toHaveLength(0)

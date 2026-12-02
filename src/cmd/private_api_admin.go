@@ -20,8 +20,9 @@ func registerPrivateAPIKeyAdmin(router fiber.Router, store *privateAPIStore, bac
 		c.Set("Cache-Control","no-store")
 		c.Set("Referrer-Policy","no-referrer")
 		c.Set("X-Content-Type-Options","nosniff")
-		c.Set("X-Frame-Options","DENY")
-		c.Set("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
+		// Same-origin framing only: /panel embeds the integrations pages.
+		c.Set("X-Frame-Options","SAMEORIGIN")
+		c.Set("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'")
 	}
 	router.Post("/integrations/keys",func(c fiber.Ctx) error {
 		secure(c)

@@ -41,6 +41,7 @@ type Config struct {
 
 	StateFile    string
 	SettingsFile string
+	LearningFile string
 	MediaDir     string
 	Typing       bool
 
@@ -82,6 +83,7 @@ func loadConfig() (Config, error) {
 		SessionPrefix:      env("HERMES_SESSION_PREFIX", "wa-cs-"),
 		StateFile:          env("STATE_FILE", "/data/state.json"),
 		SettingsFile:       env("SETTINGS_FILE", "/data/settings.json"),
+		LearningFile:       env("LEARNING_FILE", "/data/learning.json"),
 		MediaDir:           env("MEDIA_DIR", "/data/media"),
 		AdminToken:         os.Getenv("ADMIN_TOKEN"),
 		DashboardURL:       strings.TrimRight(strings.TrimSpace(os.Getenv("DASHBOARD_URL")), "/"),
