@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,8 +17,50 @@ import (
 type Package struct {
 	Code   string `json:"code"`   // used in [[REKENING:<code>]]
 	Name   string `json:"name"`   // e.g. "1× sepekan"
-	Price  string `json:"price"`  // e.g. "Rp149.000"
-	Detail string `json:"detail"` // e.g. "4 pertemuan/bulan"
+	Price  string `json:"price"`  // e.g. "Rp149.000"; for two-tier packages: the first month
+	// PriceNext is the monthly price from the second month on (empty = same as
+	// Price). Payment info ([[REKENING]]) always bills Price.
+	PriceNext string `json:"price_next,omitempty"`
+	Detail    string `json:"detail"` // e.g. "4 pertemuan/bulan"
+}
+
+// LeadSourceRule tells the AI how to treat leads from one acquisition channel.
+type LeadSourceRule struct {
+	EducateFirst bool   `json:"educate_first"` // educate before sending [[FORM]]
+	MinTurns     int    `json:"min_turns"`     // AI replies with education before the form
+	Guidance     string `json:"guidance"`      // extra instructions for this channel
+}
+
+// LeadSourceSettings: CTWA leads are recognised by the ad referral WhatsApp
+// attaches to their first message; LPWA leads (landing page → WhatsApp) by a
+// prefilled text the landing page puts in the chat.
+type LeadSourceSettings struct {
+	CTWA         LeadSourceRule `json:"ctwa"`
+	LPWA         LeadSourceRule `json:"lpwa"`
+	Other        LeadSourceRule `json:"other"`
+	LPWATriggers []string       `json:"lpwa_triggers"`
+}
+
+func defaultLeadSources() LeadSourceSettings {
+	return LeadSourceSettings{
+		CTWA: LeadSourceRule{EducateFirst: true, MinTurns: 2,
+			Guidance: "Lead hanya melihat materi iklan singkat (gambar/video). Bangun pemahaman dulu: tanyakan konteksnya, sampaikan Big Why, manfaat, dan cara belajar program yang relevan sebelum mengajak mendaftar."},
+		LPWA: LeadSourceRule{EducateFirst: false, MinTurns: 0,
+			Guidance: "Lead sudah membaca landing page. Tidak perlu mengulang edukasi panjang; konfirmasi kebutuhan, jawab pertanyaan, lalu bantu pendaftaran."},
+		Other:        LeadSourceRule{EducateFirst: false, MinTurns: 0},
+		LPWATriggers: []string{},
+	}
+}
+
+// LearningSettings controls how the AI learns from human admin replies.
+type LearningSettings struct {
+	Capture     bool `json:"capture"`      // record admin replies as learning cases
+	AutoAnalyze bool `json:"auto_analyze"` // draft lessons automatically
+	AutoAfter   int  `json:"auto_after"`   // number of new cases that triggers a draft run
+}
+
+func defaultLearning() LearningSettings {
+	return LearningSettings{Capture: true, AutoAnalyze: true, AutoAfter: 10}
 }
 
 // MediaItem is an image the AI may send with [[GAMBAR:<code>]].
@@ -82,6 +125,8 @@ type Settings struct {
 	RateLimitMessage string      `json:"rate_limit_message"`
 	Instructions     string      `json:"instructions"`
 	Media            []MediaItem `json:"media"`
+	LeadSources      LeadSourceSettings `json:"lead_sources"`
+	Learning         LearningSettings   `json:"learning"`
 	UpdatedAt        time.Time   `json:"updated_at"`
 	UpdatedBy        string      `json:"updated_by"`
 }
@@ -153,6 +198,8 @@ func defaultSettings(c Config) Settings {
 		RateLimitMessage: c.RateLimitMessage,
 		Instructions:     c.SystemPrompt,
 		Media:            []MediaItem{},
+		LeadSources:      defaultLeadSources(),
+		Learning:         defaultLearning(),
 	}
 }
 
@@ -198,6 +245,10 @@ func (s *Settings) Validate() error {
 		p := &s.Packages[i]
 		p.Code = strings.ToLower(strings.TrimSpace(p.Code))
 		p.Name, p.Price, p.Detail = strings.TrimSpace(p.Name), strings.TrimSpace(p.Price), strings.TrimSpace(p.Detail)
+		p.PriceNext = strings.TrimSpace(p.PriceNext)
+		if strings.EqualFold(p.PriceNext, p.Price) {
+			p.PriceNext = ""
+		}
 		switch {
 		case !codeRe.MatchString(p.Code):
 			add("kode paket %q hanya boleh huruf kecil, angka, - atau _", p.Code)
@@ -205,6 +256,8 @@ func (s *Settings) Validate() error {
 			add("kode paket %q dipakai dua kali", p.Code)
 		case p.Name == "" || p.Price == "":
 			add("paket %q harus punya nama dan harga", p.Code)
+		case len([]rune(p.Name)) > 120 || len([]rune(p.Price)) > 60 || len([]rune(p.PriceNext)) > 60 || len([]rune(p.Detail)) > 500:
+			add("isian paket %q terlalu panjang", p.Code)
 		}
 		codes[p.Code] = true
 	}
@@ -283,6 +336,41 @@ func (s *Settings) Validate() error {
 			add("%s maksimal %d karakter", l.name, l.max)
 		}
 	}
+	ls := &s.LeadSources
+	for _, r := range []struct {
+		name string
+		rule *LeadSourceRule
+	}{{"CTWA", &ls.CTWA}, {"LPWA", &ls.LPWA}, {"lainnya", &ls.Other}} {
+		r.rule.Guidance = strings.TrimSpace(r.rule.Guidance)
+		if r.rule.MinTurns < 0 || r.rule.MinTurns > 5 {
+			add("minimal giliran edukasi lead %s harus 0–5", r.name)
+		}
+		if len([]rune(r.rule.Guidance)) > 2000 {
+			add("panduan lead %s maksimal 2000 karakter", r.name)
+		}
+	}
+	var triggers []string
+	for _, t := range ls.LPWATriggers {
+		t = strings.TrimSpace(t)
+		switch {
+		case t == "":
+		case len([]rune(t)) < 4 || len([]rune(t)) > 200:
+			add("teks pemicu LPWA %q harus 4–200 karakter", t)
+		default:
+			triggers = append(triggers, t)
+		}
+	}
+	if len(triggers) > 30 {
+		add("maksimal 30 teks pemicu LPWA")
+	}
+	ls.LPWATriggers = triggers
+	if ls.LPWATriggers == nil {
+		ls.LPWATriggers = []string{}
+	}
+	if s.Learning.AutoAfter < 3 || s.Learning.AutoAfter > 100 {
+		add("analisis otomatis harus setelah 3–100 kasus baru")
+	}
+
 	if !strings.Contains(s.PaymentText, "{NOMINAL}") {
 		add("teks pembayaran harus memuat {NOMINAL} supaya nominal paket tercantum")
 	}
@@ -329,6 +417,16 @@ func LoadSettings(path, mediaDir string, seed Settings) (*SettingsStore, error) 
 		if st.s.Media == nil {
 			st.s.Media = []MediaItem{}
 		}
+		if !bytes.Contains(b, []byte(`"lead_sources"`)) {
+			// Settings saved before lead-source rules: CTWA leads get education first.
+			st.s.LeadSources = defaultLeadSources()
+		}
+		if st.s.LeadSources.LPWATriggers == nil {
+			st.s.LeadSources.LPWATriggers = []string{}
+		}
+		if !bytes.Contains(b, []byte(`"learning"`)) {
+			st.s.Learning = defaultLearning()
+		}
 		if st.s.ProductKnowledge == nil {
 			// Settings saved before the knowledge feature receive only a disabled draft.
 			st.s.ProductKnowledge = defaultProductKnowledgeDrafts()
@@ -357,6 +455,7 @@ func (st *SettingsStore) Get() Settings {
 		c.ProductKnowledge[i].PackageCodes = append([]string(nil), st.s.ProductKnowledge[i].PackageCodes...)
 	}
 	c.Media = append([]MediaItem(nil), st.s.Media...)
+	c.LeadSources.LPWATriggers = append([]string{}, st.s.LeadSources.LPWATriggers...)
 	return c
 }
 

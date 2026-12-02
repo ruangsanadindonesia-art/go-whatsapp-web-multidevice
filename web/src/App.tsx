@@ -4,6 +4,7 @@ import { AppShell } from './components/layout/app-shell'
 import { t } from './i18n/id'
 import { loadSavedDevice, pickDevice, saveDevice, useDevices, useIdentity } from './lib/session'
 import { AnalyticsPage } from './pages/analytics'
+import { EmbeddedPage } from './pages/embedded'
 import { HomePage } from './pages/home'
 import { NotFoundPage } from './pages/not-found'
 import { SchedulePage } from './pages/schedule'
@@ -34,6 +35,10 @@ export default function App() {
         <Route path="/" element={<HomePage device={device} />} />
         <Route path="/analisis" element={<AnalyticsPage deviceId={deviceId} />} />
         <Route path="/jadwal/*" element={<SchedulePage deviceId={deviceId} />} />
+        {identity.data.pages?.cs_ai && <Route path="/cs-ai" element={<EmbeddedPage page="csAI" path="/cs-ai" />} />}
+        {identity.data.pages?.integrations && (
+          <Route path="/integrasi" element={<EmbeddedPage page="integrations" path="/integrations" />} />
+        )}
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </AppShell>

@@ -33,6 +33,16 @@ func buildSystemPrompt(s Settings, senderName string, now time.Time, paymentSent
 // buildSystemPromptJadwal is buildSystemPrompt plus the class schedules from
 // the Dashboard (ok=false: no schedule data available).
 func buildSystemPromptJadwal(s Settings, senderName string, now time.Time, paymentSent bool, last *OutboundNote, jadwal []Jadwal, jadwalOK bool) string {
+	return buildSystemPromptFull(s, senderName, now, paymentSent, last, jadwal, jadwalOK, promptExtra{})
+}
+
+// promptExtra carries per-chat context added after the schedule feature.
+type promptExtra struct {
+	leadSource *LeadSourceInfo // nil = organic / unknown
+	lessons    []Lesson        // active lessons approved by an admin
+}
+
+func buildSystemPromptFull(s Settings, senderName string, now time.Time, paymentSent bool, last *OutboundNote, jadwal []Jadwal, jadwalOK bool, x promptExtra) string {
 	var b strings.Builder
 	b.WriteString(strings.TrimSpace(s.Instructions))
 
@@ -59,12 +69,19 @@ func buildSystemPromptJadwal(s Settings, senderName string, now time.Time, payme
 		b.WriteString("Belum ada Knowledge Produk aktif. Jangan menggunakan draft atau mengarang manfaat baru.\n")
 	}
 
+	writeLessonsPrompt(&b, x.lessons)
+
 	b.WriteString("\n\n## Data dari pengaturan (sumber kebenaran, menang atas teks lain)\n\n")
 	b.WriteString("Paket yang tersedia (kode untuk [[REKENING:<kode>]]):\n")
 	for _, p := range s.Packages {
 		detail := ""
 		if p.Detail != "" {
 			detail = " (" + p.Detail + ")"
+		}
+		if p.PriceNext != "" {
+			fmt.Fprintf(&b, "- kode `%s`: *%s* — bulan pertama %s, bulan ke-2 dst %s per bulan%s. Sebutkan kedua harga saat menjelaskan paket ini; info pembayaran [[REKENING:%s]] menagih harga bulan pertama.\n",
+				p.Code, p.Name, p.Price, p.PriceNext, detail, p.Code)
+			continue
 		}
 		fmt.Fprintf(&b, "- kode `%s`: *%s* — %s%s\n", p.Code, p.Name, p.Price, detail)
 	}
@@ -89,6 +106,7 @@ func buildSystemPromptJadwal(s Settings, senderName string, now time.Time, payme
 	if paymentSent {
 		b.WriteString("Info pembayaran ([[REKENING]]) SUDAH pernah dikirim ke pengirim ini.\n")
 	}
+	writeLeadSourcePrompt(&b, s, x.leadSource)
 	if last != nil {
 		wib, err := time.LoadLocation("Asia/Jakarta")
 		if err != nil {

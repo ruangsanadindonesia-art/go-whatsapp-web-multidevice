@@ -50,6 +50,12 @@ func main() {
 	defer stop()
 
 	bridge := NewBridge(ctx, cfg, NewGowaClient(cfg), NewHermesClient(cfg), store, settings, log)
+	learning, err := LoadLearning(cfg.LearningFile)
+	if err != nil {
+		log.Error("cannot load learning data", "file", cfg.LearningFile, "err", err)
+		os.Exit(1)
+	}
+	bridge.learning = learning
 	outbox, err := NewDashboardOutbox(cfg, log)
 	if err != nil {
 		log.Error("cannot open dashboard outbox", "dir", cfg.DashboardOutboxDir, "err", err)

@@ -96,9 +96,10 @@ func registerIntegrationsPage(router fiber.Router, stores ...*privateAPIStore) {
 		// Use the established web login policy to preserve CSRF protection.
 		c.Set("Referrer-Policy", webReferrerPolicy)
 		c.Set("X-Content-Type-Options", "nosniff")
-		c.Set("X-Frame-Options", "DENY")
+		// Same-origin framing only: /panel embeds this page under its menu.
+		c.Set("X-Frame-Options", "SAMEORIGIN")
 		c.Set("Content-Security-Policy",
-			"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+			"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'")
 
 		// An installation without Basic Auth must never expose admin inventory.
 		// The ordinary GoWA web/Basic middleware runs before this route.
@@ -186,7 +187,7 @@ form.api-form{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18p
 </style></head><body>
 <header class="top"><div class="topinner">
 <a class="brand" href="{{.Base}}/"><span class="logo">G</span><span>GoWA <span style="font-weight:450;color:#799086">/ Integrations</span></span></a>
-<div class="topright"><span>Login: {{.Username}}</span><a href="{{.Base}}/">Dashboard</a></div>
+<div class="topright"><span>Login: {{.Username}}</span><a href="{{.Base}}/" target="_top">Dashboard</a></div>
 </div></header>
 <main class="shell">
 <p class="eyebrow">Platform administration</p>

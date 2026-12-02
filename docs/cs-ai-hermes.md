@@ -182,14 +182,17 @@ Langkah ini tidak memengaruhi jalur CS, karena di jalur CS toolset `skills` mati
 
 ## Halaman pengaturan `/cs-ai`
 
-Buka `https://wa.ruangsanad.com/cs-ai` dan login dengan akun GOWA yang sama. Semua
+Buka `https://wa.ruangsanad.com/cs-ai` (atau menu **CS AI** di `/panel`; halaman
+**Integrasi** juga tampil sebagai menu panel) dan login dengan akun GOWA yang sama. Semua
 perubahan berlaku langsung setelah **Simpan**, tanpa restart.
 
 | Tab | Isi |
 |---|---|
 | Status | Saklar AI aktif/nonaktif untuk semua chat, status Hermes, daftar chat yang dijeda + tombol "Aktifkan AI" |
-| Paket & Pembayaran | Paket (kode, nama, harga, keterangan), teks info pembayaran/rekening, teks form pendaftaran |
+| Paket & Pembayaran | Paket (kode, nama, harga bulan pertama, harga bulan ke-2 dst opsional, keterangan), teks info pembayaran/rekening, teks form pendaftaran. Paket dua harga: AI menyebut kedua harga, `[[REKENING]]` selalu menagih harga bulan pertama |
 | Knowledge Produk | Kelola banyak program: sasaran, kebutuhan, Big Why, manfaat, metode, bukti, batasan, kode paket terkait; draft tidak masuk AI sebelum diaktifkan |
+| Sumber Lead | Aturan per sumber: iklan CTWA (dikenali dari data iklan di pesan pertama), LPWA (dikenali dari teks pemicu landing page), organik. Per sumber: wajib edukasi sebelum form, minimal balasan edukasi (0–5), panduan tambahan. Pengecualian tetap berlaku: tanya harga dijawab langsung; lead yang tegas ingin daftar boleh langsung diberi form |
+| Belajar dari Admin | Balasan admin dari HP CS dicatat sebagai kasus (nomor disamarkan). AI menyusun draft pelajaran (manual atau otomatis setiap N kasus baru). Hanya pelajaran yang diaktifkan admin masuk instruksi AI; paket, Knowledge Produk, dan aturan tetap menang bila bertentangan |
 | Instruksi | Instruksi CS (gaya, emoji, alur, fakta program), tombol kembalikan default, aturan tetap (hanya baca), pratinjau instruksi lengkap yang diterima AI |
 | Galeri Gambar | Unggah JPG/PNG/WEBP maks 5 MB dengan kode, keterangan "kapan dikirim", caption. Unggah dengan kode yang sama untuk mengganti |
 | Operasional | Nomor admin, lama jeda, penggabungan pesan, batas pesan per jam, indikator "mengetik", pesan otomatis |
@@ -198,7 +201,8 @@ Cara kerjanya: GOWA memeriksa Basic Auth, lalu meneruskan `/cs-ai` ke bridge den
 token rahasia (`X-CS-AI-Token`) dan nama user yang login. Bridge menolak semua
 permintaan tanpa token itu. Permintaan yang mengubah data juga harus berasal dari
 halaman itu sendiri, untuk mencegah CSRF. Pengaturan disimpan di
-`/opt/gowa-deploy/cs-bridge-data/settings.json`, gambar di
+`/opt/gowa-deploy/cs-bridge-data/settings.json`, kasus/pelajaran di `learning.json`
+(`LEARNING_FILE`), gambar di
 `/opt/gowa-deploy/cs-bridge-data/media/`. Folder itu sebaiknya ikut di-backup.
 
 **Edukasi CLEAR:** Pada tahap Explain, AI menghubungkan nilai belajar Al-Qur'an dengan manfaat praktis berdasarkan kebutuhan leads. Jawaban harga tetap diberikan langsung ketika ditanya. Knowledge Produk yang belum aktif tidak ikut dikirim ke Hermes. Draft awal Tahsin Reguler ada di [dokumen review](cs-ai-product-knowledge-draft.md). Setelah review, aktifkan pada tab Knowledge Produk dan simpan. Pengaturan lama akan mendapat satu draft nonaktif tanpa mengubah harga atau konfigurasi lain.

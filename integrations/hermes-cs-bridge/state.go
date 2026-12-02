@@ -46,10 +46,27 @@ type Store struct {
 	Outbound     map[string]OutboundRecord `json:"outbound"`
 	LastOutbound map[string]OutboundNote   `json:"last_outbound"`
 	SeenChats    map[string]time.Time     `json:"seen_chats"`
+	// LeadSources remembers how a chat reached the CS number (CTWA ad, LPWA
+	// landing page) and how many AI replies it has received since.
+	LeadSources map[string]LeadSourceInfo `json:"lead_sources"`
 }
 
+// LeadSourceInfo is the acquisition channel of one chat.
+type LeadSourceInfo struct {
+	Source    string    `json:"source"` // "ctwa" or "lpwa"
+	AdID      string    `json:"ad_id,omitempty"`
+	AdTitle   string    `json:"ad_title,omitempty"`
+	AdBody    string    `json:"ad_body,omitempty"`
+	AdMedia   string    `json:"ad_media,omitempty"`
+	Trigger   string    `json:"trigger,omitempty"`
+	At        time.Time `json:"at"`
+	AITurns   int       `json:"ai_turns"`
+}
+
+const leadSourceWindow = 90 * 24 * time.Hour
+
 func LoadStore(path string) (*Store, error) {
-	s := &Store{path: path, Paused: map[string]Pause{}, Phones: map[string]string{}, PaymentSent: map[string]time.Time{}, Outbound: map[string]OutboundRecord{}, LastOutbound: map[string]OutboundNote{}, SeenChats: map[string]time.Time{}}
+	s := &Store{path: path, Paused: map[string]Pause{}, Phones: map[string]string{}, PaymentSent: map[string]time.Time{}, Outbound: map[string]OutboundRecord{}, LastOutbound: map[string]OutboundNote{}, SeenChats: map[string]time.Time{}, LeadSources: map[string]LeadSourceInfo{}}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
@@ -77,6 +94,9 @@ func LoadStore(path string) (*Store, error) {
 	}
 	if s.SeenChats == nil {
 		s.SeenChats = map[string]time.Time{}
+	}
+	if s.LeadSources == nil {
+		s.LeadSources = map[string]LeadSourceInfo{}
 	}
 	return s, nil
 }
@@ -265,3 +285,44 @@ func (s *Store) HasSeenLeadChat(chatID string) bool {
 	return false
 }
 
+
+// SetLeadSource records a new acquisition for a chat. A new ad click restarts
+// the education count; the same source seen again keeps it.
+func (s *Store) SetLeadSource(chatID string, info LeadSourceInfo) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for c, v := range s.LeadSources {
+		if info.At.Sub(v.At) > leadSourceWindow {
+			delete(s.LeadSources, c)
+		}
+	}
+	if cur, ok := s.LeadSources[chatID]; ok && cur.Source == info.Source && cur.AdID == info.AdID && info.At.Sub(cur.At) < 24*time.Hour {
+		return
+	}
+	s.LeadSources[chatID] = info
+	_ = s.save()
+}
+
+// LeadSource returns the chat's channel, if known and recent.
+func (s *Store) LeadSource(chatID string, now time.Time) (LeadSourceInfo, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.LeadSources[chatID]
+	if !ok || now.Sub(v.At) > leadSourceWindow {
+		return LeadSourceInfo{}, false
+	}
+	return v, true
+}
+
+// CountAITurn increments the AI replies sent since the lead arrived.
+func (s *Store) CountAITurn(chatID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.LeadSources[chatID]
+	if !ok {
+		return
+	}
+	v.AITurns++
+	s.LeadSources[chatID] = v
+	_ = s.save()
+}

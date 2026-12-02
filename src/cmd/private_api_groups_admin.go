@@ -44,8 +44,9 @@ func registerPrivateAPIGroupAdmin(router fiber.Router, store *privateAPIStore, b
 		c.Set("Cache-Control", "no-store")
 		c.Set("Referrer-Policy", webReferrerPolicy)
 		c.Set("X-Content-Type-Options", "nosniff")
-		c.Set("X-Frame-Options", "DENY")
-		c.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+		// Same-origin framing only: /panel embeds the integrations pages.
+		c.Set("X-Frame-Options", "SAMEORIGIN")
+		c.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'")
 	}
 	// loadKey returns the key and whether its group list can be edited.
 	loadKey := func(c fiber.Ctx) (privateAPIKey, bool, string, int) {

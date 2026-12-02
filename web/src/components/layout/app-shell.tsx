@@ -1,4 +1,4 @@
-import { BarChart3, CalendarClock, ExternalLink, Home, type LucideIcon } from 'lucide-react'
+import { BarChart3, Bot, CalendarClock, ExternalLink, Home, PlugZap, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { NavLink } from 'react-router-dom'
 import logo from '../../assets/logo-ruang-sanad.webp'
@@ -21,6 +21,8 @@ function navItems(identity: Identity): Item[] {
     { to: '/analisis', label: t.nav.analytics, Icon: BarChart3 },
     { to: '/jadwal', label: t.nav.schedule, Icon: CalendarClock },
   ]
+  if (identity.pages?.cs_ai) items.push({ to: '/cs-ai', label: t.nav.csAI, Icon: Bot })
+  if (identity.pages?.integrations) items.push({ to: '/integrasi', label: t.nav.integrations, Icon: PlugZap })
   if (identity.role === 'admin') items.push({ to: apiRoot() + '/', label: t.nav.manageDevices, Icon: ExternalLink, external: true })
   return items
 }
