@@ -521,6 +521,19 @@ func (b *Bridge) flush(chatID string, c *chat) {
 				map[string]any{"jadwal_kode": out.JadwalKode, "wa_message_id": sentID})
 		}
 	}
+	// Gender and a requested schedule are recorded only when the reply really
+	// went out. The Dashboard fills an empty gender only, and groups identical
+	// requests into one proposal for Admin Kelas to open or reject.
+	if sentID != "" && out.Gender != "" {
+		b.emit(ref, "gender.detected", eventIDFor("gender", sentID), b.now(),
+			map[string]any{"gender": out.Gender, "wa_message_id": sentID})
+	}
+	if sentID != "" && out.UsulJadwal != nil {
+		u := out.UsulJadwal
+		b.emit(ref, "schedule.requested", eventIDFor("usul", sentID), b.now(),
+			map[string]any{"hari": u.Hari, "jam_mulai": u.JamMulai, "level": u.Level,
+				"keterangan": u.Keterangan, "wa_message_id": sentID})
+	}
 	if out.FormSent {
 		b.emit(ref, "form.sent", "", b.now(), map[string]any{})
 	}

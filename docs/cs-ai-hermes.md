@@ -715,6 +715,24 @@ Cara kerjanya:
 6. Admin Kelas menerima notifikasi "Santri baru" berisi jadwal pilihan untuk
    dikonfirmasi saat penempatan.
 
+7. AI menulis `[[GENDER:L]]` / `[[GENDER:P]]` setelah calon santri menyebut
+   ikhwan/akhwat. Bridge mengirim event `gender.detected`. Dashboard hanya mengisi
+   jenis kelamin lead yang masih kosong; kalau berbeda dengan data yang ada, lead
+   masuk review.
+8. Kalau tidak ada jadwal dibuka yang cocok, AI menanyakan hari dan jam yang bisa
+   diikuti, lalu menulis `[[USUL_JADWAL:<hari>|<jam>|<level>|<keterangan>]]`
+   (hari 1=Senin … 7=Ahad, jam HH:MM WIB, level 1/2/-). Bridge mengirim event
+   `schedule.requested`. Dashboard menggabungkan permintaan yang sama (hari, jam,
+   level, gender) menjadi satu **usulan jadwal** di `/app/jadwal-penawaran`,
+   lengkap dengan daftar lead peminat. Admin Kelas memilih **Buka** (jadwal
+   penawaran baru dibuat dan dipasang ke lead peminat yang belum terverifikasi)
+   atau **Tolak**. Lead yang pembayarannya sudah diverifikasi tidak ikut diubah.
+   Jadwal yang dibuka ikut terambil bridge pada polling berikutnya (≤2 menit).
+
+Kedua penanda hanya dicatat bila balasan WhatsApp benar-benar terkirim. Dashboard
+yang belum memiliki fitur usulan (migrasi 0162–0163) menolak dua event ini sebagai
+skema tidak dikenal; balasan ke calon santri tetap terkirim.
+
 Kalau Dashboard tidak bisa dihubungi, bridge memakai daftar terakhir yang tersimpan
 di `/data/jadwal-cache.json`. Kalau daftar itu juga belum ada, AI tidak menyebut
 jadwal dan mengalihkan pertanyaan jadwal ke admin.

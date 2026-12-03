@@ -2,6 +2,7 @@ package main
 
 import (
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -18,9 +19,21 @@ type renderedReply struct {
 	// JadwalKode is the schedule the calon santri chose ([[JADWAL:<kode>]]);
 	// the bridge checks it against the open schedules before recording it.
 	JadwalKode string
+	// Gender is L or P from [[GENDER:..]] once the chat states it clearly.
+	Gender string
+	// UsulJadwal is a time the calon santri can attend that no open schedule
+	// offers ([[USUL_JADWAL:hari|jam|level|keterangan]]). The Dashboard turns
+	// it into a schedule proposal for Admin Kelas.
+	UsulJadwal *usulJadwal
 	// Package code and price of the last [[REKENING]] (for the Dashboard CRM).
 	PaymentPaket, PaymentNominal string
 	Warnings                     []string // unknown codes etc., for the log
+}
+
+// usulJadwal is a requested schedule, already validated. Hari is "2,4"
+// (1=Senin .. 7=Ahad), JamMulai "HH:MM" WIB, Level "", "1" or "2".
+type usulJadwal struct {
+	Hari, JamMulai, Level, Keterangan string
 }
 
 // renderedImage binds the selected, approved gallery item to a contextual
@@ -37,6 +50,9 @@ var (
 	jadwalRe   = regexp.MustCompile(`(?i)\[\[\s*JADWAL\s*:\s*([a-z0-9-]{2,40})\s*\]\]`)
 	rekeningRe = regexp.MustCompile(`(?i)\[\[\s*REKENING\s*(?::\s*([^\]\s]*)\s*)?\]\]`)
 	gambarRe   = regexp.MustCompile(`(?i)\[\[\s*GAMBAR\s*:\s*([a-z0-9_-]{1,32})(?:\s*\|\s*([^\]\r\n]*))?\s*\]\]`)
+	genderRe   = regexp.MustCompile(`(?i)\[\[\s*GENDER\s*:\s*([a-z]+)\s*\]\]`)
+	usulRe     = regexp.MustCompile(`(?i)\[\[\s*USUL_JADWAL\s*:([^\]\r\n]{1,400})\]\]`)
+	usulJamRe  = regexp.MustCompile(`^([01]?[0-9]|2[0-3])[:.]([0-5][0-9])$`)
 	anyMarkRe  = regexp.MustCompile(`\[\[[^\]]{0,200}\]\]`)
 	blankRunRe = regexp.MustCompile(`\n{3,}`)
 )
@@ -76,6 +92,28 @@ func renderReply(reply string, s Settings) renderedReply {
 	// Schedule choice: internal marker, never shown. The last one wins.
 	clean = jadwalRe.ReplaceAllStringFunc(clean, func(m string) string {
 		r.JadwalKode = strings.ToLower(jadwalRe.FindStringSubmatch(m)[1])
+		return ""
+	})
+
+	clean = genderRe.ReplaceAllStringFunc(clean, func(m string) string {
+		switch strings.ToUpper(genderRe.FindStringSubmatch(m)[1]) {
+		case "L", "IKHWAN":
+			r.Gender = "L"
+		case "P", "AKHWAT":
+			r.Gender = "P"
+		default:
+			r.Warnings = append(r.Warnings, "invalid gender marker: "+m)
+		}
+		return ""
+	})
+
+	// Requested schedule: internal marker, never shown. The last valid one wins.
+	clean = usulRe.ReplaceAllStringFunc(clean, func(m string) string {
+		if u, ok := parseUsulJadwal(usulRe.FindStringSubmatch(m)[1]); ok {
+			r.UsulJadwal = &u
+		} else {
+			r.Warnings = append(r.Warnings, "invalid schedule request marker: "+m)
+		}
 		return ""
 	})
 
@@ -139,6 +177,51 @@ func renderReply(reply string, s Settings) renderedReply {
 	clean = blankRunRe.ReplaceAllString(clean, "\n\n")
 	r.Text = strings.TrimSpace(clean)
 	return r
+}
+
+// parseUsulJadwal reads "hari|jam|level|keterangan", e.g.
+// "2,4|20:00|1|Selasa & Kamis ba'da Isya". Level may be empty or "-".
+func parseUsulJadwal(raw string) (usulJadwal, bool) {
+	parts := strings.SplitN(raw, "|", 4)
+	if len(parts) < 2 {
+		return usulJadwal{}, false
+	}
+	seen := map[int]bool{}
+	var days []string
+	for _, d := range strings.Split(parts[0], ",") {
+		d = strings.TrimSpace(d)
+		if len(d) != 1 || d[0] < '1' || d[0] > '7' {
+			return usulJadwal{}, false
+		}
+		n := int(d[0] - '0')
+		if !seen[n] {
+			seen[n] = true
+			days = append(days, d)
+		}
+	}
+	sort.Strings(days)
+	jam := usulJamRe.FindStringSubmatch(strings.TrimSpace(parts[1]))
+	if jam == nil {
+		return usulJadwal{}, false
+	}
+	hour := jam[1]
+	if len(hour) == 1 {
+		hour = "0" + hour
+	}
+	u := usulJadwal{Hari: strings.Join(days, ","), JamMulai: hour + ":" + jam[2]}
+	if len(parts) > 2 {
+		switch lv := strings.TrimSpace(parts[2]); lv {
+		case "1", "2":
+			u.Level = lv
+		case "", "-":
+		default:
+			return usulJadwal{}, false
+		}
+	}
+	if len(parts) > 3 {
+		u.Keterangan = oneLine(parts[3], 300)
+	}
+	return u, true
 }
 
 // validCaptionPrices prevents hallucinated monetary amounts in dynamic captions.
