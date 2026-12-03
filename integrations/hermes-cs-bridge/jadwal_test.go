@@ -153,3 +153,50 @@ func TestPromptHasStartTargetAsTargetNotGuarantee(t *testing.T) {
 		}
 	}
 }
+
+func TestUsulJadwalMarkerParsing(t *testing.T) {
+	s := defaultSettings(testConfig())
+	out := renderReply("Baik Kak, kebutuhan jadwalnya saya ajukan ke admin kelas.\n[[USUL_JADWAL:4,2,2|8.30|-|Selasa Kamis pagi]]\n[[GENDER:p]]", s)
+	if strings.Contains(out.Text, "[[") || out.Gender != "P" || out.UsulJadwal == nil {
+		t.Fatalf("markers not parsed: %+v", out)
+	}
+	if u := *out.UsulJadwal; u.Hari != "2,4" || u.JamMulai != "08:30" || u.Level != "" || u.Keterangan != "Selasa Kamis pagi" {
+		t.Fatalf("bad usul: %+v", u)
+	}
+	for _, bad := range []string{"[[USUL_JADWAL:8|20:00|1|x]]", "[[USUL_JADWAL:2|25:00|1|x]]", "[[USUL_JADWAL:2|20:00|3|x]]", "[[USUL_JADWAL:Selasa|20:00]]"} {
+		out := renderReply("ok "+bad, s)
+		if out.UsulJadwal != nil || strings.Contains(out.Text, "[[") {
+			t.Fatalf("%s must be rejected and hidden: %+v", bad, out)
+		}
+	}
+	if out := renderReply("ok [[GENDER:x]]", s); out.Gender != "" || strings.Contains(out.Text, "[[") {
+		t.Fatalf("invalid gender accepted: %+v", out)
+	}
+}
+
+func TestUsulJadwalAndGenderRecordedAfterSend(t *testing.T) {
+	agent := &fakeAgent{reply: "Insya Allah saya ajukan ke admin kelas, Kak.\n[[GENDER:L]]\n[[USUL_JADWAL:2,4|20:00|1|Selasa & Kamis ba'da Isya]]"}
+	b, sender, _ := newTestBridge(t, testConfig(), agent)
+	sink := &fakeSink{}
+	b.events, b.jadwal = sink, testJadwal
+
+	post(t, b, msg("U1", user, "Saya ikhwan, bisanya Selasa Kamis ba'da Isya", false))
+	b.Wait()
+	if strings.Contains(sender.all()[0].text, "[[") {
+		t.Fatal("marker leaked to WhatsApp")
+	}
+	if !strings.Contains(agent.all()[0].system, "[[USUL_JADWAL:") {
+		t.Fatal("usulan rule missing from prompt")
+	}
+	g := sink.find("gender.detected")
+	if len(g) != 1 || g[0].Data["gender"] != "L" {
+		t.Fatalf("gender not recorded: %+v", g)
+	}
+	u := sink.find("schedule.requested")
+	if len(u) != 1 || u[0].Data["hari"] != "2,4" || u[0].Data["jam_mulai"] != "20:00" || u[0].Data["level"] != "1" || u[0].Data["wa_message_id"] == "" {
+		t.Fatalf("request not recorded: %+v", u)
+	}
+	if len(sink.find("schedule.selected")) != 0 {
+		t.Fatal("a request must not select a schedule")
+	}
+}
