@@ -350,6 +350,13 @@ func (s *privateAPIStore) FinishSend(ctx context.Context, id, state, messageID s
 	return err
 }
 
+// ReleaseSend forgets a reservation whose send never started, so the same
+// Idempotency-Key can be used again. Only PENDING rows are removed.
+func (s *privateAPIStore) ReleaseSend(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM private_api_requests WHERE id=? AND state='PENDING'", id)
+	return err
+}
+
 func (s *privateAPIStore) GetSend(ctx context.Context, keyID, id string) (privateAPISendRecord, bool, error) {
 	var record privateAPISendRecord
 	err := s.db.QueryRowContext(ctx,

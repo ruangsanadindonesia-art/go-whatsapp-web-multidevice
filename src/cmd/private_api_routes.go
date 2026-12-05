@@ -177,6 +177,21 @@ func registerPrivateIntegrationAPI(app fiber.Router, base string, store *private
 		// Use the same canonical device when delegating. If the device has
 		// disappeared after validation, mark UNCERTAIN and never retry blindly.
 		sendCtx, resolved, err := backend.Resolve(c.Context(),canonical)
+		// A device that is gone, offline or logged out fails before anything
+		// reaches WhatsApp: report FAILED and free the key so the caller can
+		// retry it later, instead of a final UNCERTAIN.
+		ready := err == nil && resolved == canonical
+		if ready && backend.Status != nil {
+			connected, loggedIn, statusErr := backend.Status(sendCtx, canonical)
+			ready = statusErr == nil && connected && loggedIn
+		}
+		if !ready {
+			releaseCtx, cancel := context.WithTimeout(context.Background(),3*time.Second)
+			releaseErr := store.ReleaseSend(releaseCtx,record.ID)
+			cancel()
+			if releaseErr != nil { return privateAPIError(c,503,"RECONCILIATION_REQUIRED") }
+			return c.Status(503).JSON(fiber.Map{"error":"DEVICE_NOT_CONNECTED","state":"FAILED","note":"Nothing was sent; the same Idempotency-Key may be retried"})
+		}
 		var response domainSend.GenericResponse
 		if err == nil && resolved == canonical {
 			response,err = backend.Send(sendCtx,domainSend.MessageRequest{
