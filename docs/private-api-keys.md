@@ -56,6 +56,7 @@ Every send must include an `Idempotency-Key` of 8-128 ASCII letters/digits/`:`/`
 - 409: idempotency key conflicts with a different payload
 - 429: per-key send rate cap (30 sends/minute, per GoWA process)
 - 503: integration storage or backend unavailable; no fallback to legacy Basic Auth
+- 503 `DEVICE_NOT_CONNECTED` with `state: FAILED`: the bound device is missing, offline or logged out. Nothing was sent and the reservation is released, so the **same** `Idempotency-Key` may be retried once the device is back. (`UNCERTAIN` is reserved for errors after the send was handed to WhatsApp.)
 
 ## Expanded access to REST tools and MCP
 
