@@ -161,9 +161,15 @@ func (b *Bridge) apiStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s := b.settings.Get()
+	sources := map[string]any{"connected": b.triggers != nil, "loaded": false, "pemicu": []SourceTrigger{}}
+	if b.triggers != nil {
+		if list, at, ok := b.triggers.Triggers(); ok {
+			sources["loaded"], sources["fetched_at"], sources["pemicu"] = true, at, list
+		}
+	}
 	jsonOut(w, http.StatusOK, map[string]any{
 		"enabled": s.Enabled, "hermes": hermes, "device": b.cfg.GowaDeviceID,
-		"paused": pauses, "admins": len(s.AdminNumbers), "now": now,
+		"paused": pauses, "admins": len(s.AdminNumbers), "now": now, "sumber_lead": sources,
 	})
 }
 
