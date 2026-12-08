@@ -72,6 +72,10 @@ func main() {
 		bridge.jadwal = jc
 		go jc.Run(ctx)
 	}
+	if lc := NewLeadSourceClient(cfg, log); lc != nil {
+		bridge.triggers = lc
+		go lc.Run(ctx)
+	}
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: bridge.Routes(), ReadHeaderTimeout: 10 * time.Second}
 
 	go func() {

@@ -70,10 +70,10 @@ func TestCTWALeadGetsEducationGate(t *testing.T) {
 func TestLPWATriggerAndOrganic(t *testing.T) {
 	s := defaultSettings(testConfig())
 	s.LeadSources.LPWATriggers = []string{"dari website ruang sanad"}
-	if info, ok := detectLeadSource(map[string]any{}, "Halo, saya dari Website Ruang Sanad", s, time.Now()); !ok || info.Source != "lpwa" {
+	if info, ok := detectLeadSource(map[string]any{}, "Halo, saya dari Website Ruang Sanad", s, nil, time.Now()); !ok || info.Source != "lpwa" {
 		t.Fatalf("lpwa = %+v %v", info, ok)
 	}
-	if _, ok := detectLeadSource(map[string]any{}, "halo", s, time.Now()); ok {
+	if _, ok := detectLeadSource(map[string]any{}, "halo", s, nil, time.Now()); ok {
 		t.Fatal("organic chat must not get a source")
 	}
 	var bld strings.Builder

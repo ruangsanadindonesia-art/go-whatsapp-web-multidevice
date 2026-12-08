@@ -26,8 +26,9 @@ type Bridge struct {
 	agent    Agent
 	store    *Store
 	settings *SettingsStore
-	events   EventSink    // lead events for the Dashboard CRM; nil = off
-	jadwal   JadwalSource // class schedules from the Dashboard; nil = off
+	events   EventSink      // lead events for the Dashboard CRM; nil = off
+	jadwal   JadwalSource   // class schedules from the Dashboard; nil = off
+	triggers TriggerSource  // CTWA/LPWA trigger texts from the Dashboard; nil = off
 	learning *LearningStore // cases/lessons learned from admin replies; nil = off
 	log      *slog.Logger
 	now      func() time.Time
@@ -84,6 +85,12 @@ func (b *Bridge) Routes() *http.ServeMux {
 		if list, at, ok := b.jadwalList(); ok {
 			out["jadwal"] = len(list)
 			out["jadwal_fetched_at"] = at.UTC().Format(time.RFC3339)
+		}
+		if b.triggers != nil {
+			if list, at, ok := b.triggers.Triggers(); ok {
+				out["sumber_lead_pemicu"] = len(list)
+				out["sumber_lead_fetched_at"] = at.UTC().Format(time.RFC3339)
+			}
 		}
 		_ = json.NewEncoder(w).Encode(out)
 	})
@@ -254,7 +261,7 @@ func (b *Bridge) handleEvent(ev webhookEvent) {
 		at := messageTime(p, now)
 		b.emit(ref, "message.in", eventIDFor("in", id), at,
 			map[string]any{"wa_message_id": id, "body": text, "media_type": kind})
-		if info, ok := detectLeadSource(p, text, s, now); ok {
+		if info, ok := detectLeadSource(p, text, s, b.sourceTriggers(), now); ok {
 			b.store.SetLeadSource(chatID, info)
 			b.log.Info("lead source detected", "chat", chatID, "source", info.Source, "ad", info.AdID)
 		}
@@ -545,6 +552,16 @@ func (b *Bridge) flush(chatID string, c *chat) {
 	if out.Handoff {
 		b.handoff(chatID, phone, name, userText, out.Reason)
 	}
+}
+
+// sourceTriggers returns the Dashboard's CTWA/LPWA trigger texts (nil when off
+// or not fetched yet).
+func (b *Bridge) sourceTriggers() []SourceTrigger {
+	if b.triggers == nil {
+		return nil
+	}
+	list, _, _ := b.triggers.Triggers()
+	return list
 }
 
 // jadwalList returns the schedules for the prompt (ok=false when unknown).

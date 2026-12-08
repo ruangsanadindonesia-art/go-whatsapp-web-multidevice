@@ -127,12 +127,18 @@ body.embedded header .bar{display:none}
   <section id="tab-sources">
     <div class="card">
       <h2>Aturan per sumber lead</h2>
-      <p class="hint">Lead dari <b>iklan CTWA</b> dikenali otomatis dari data iklan yang dilampirkan WhatsApp. Lead dari <b>LPWA</b> (landing page → WhatsApp) dikenali dari teks pemicu di bawah. Selain itu dianggap <b>organik/lainnya</b>. Saat edukasi wajib aktif, AI tidak mengirim form/rekening sebelum memberi edukasi minimal N balasan, kecuali lead tanya harga (dijawab langsung) atau tegas ingin daftar.</p>
+      <p class="hint">Lead dari <b>iklan CTWA</b> dikenali dari data iklan yang dilampirkan WhatsApp <b>atau</b> dari teks pemicu sumber berjenis CTWA di Dashboard (WhatsApp tidak selalu melampirkan data iklan). Lead dari <b>LPWA</b> (landing page → WhatsApp) dikenali dari teks pemicu sumber berjenis LPWA di Dashboard dan teks pemicu tambahan di bawah. Selain itu dianggap <b>organik/lainnya</b>. Saat edukasi wajib aktif, AI tidak mengirim form/rekening sebelum memberi edukasi minimal N balasan, kecuali lead tanya harga (dijawab langsung) atau tegas ingin daftar dengan kalimatnya sendiri. Teks bawaan iklan/LP (mis. “saya mau daftar…”) tidak dihitung sebagai niat daftar.</p>
       <div id="sourceRules"></div>
     </div>
     <div class="card">
-      <h2>Teks pemicu LPWA</h2>
-      <p class="hint">Pesan otomatis dari tombol WhatsApp di landing page, satu per baris (min. 4 karakter, tidak peka huruf besar/kecil). Contoh: <code>Halo, saya dari website Ruang Sanad</code>.</p>
+      <h2>Teks pemicu dari Dashboard (CTWA &amp; LPWA)</h2>
+      <p class="hint">Dikelola di Dashboard › Leads › Sumber: isi <b>Jenis</b> (Iklan CTWA / LPWA) dan teks pemicu tiap sumber. Diperbarui otomatis tiap 2 menit; hanya sumber aktif yang dipakai. <button class="btn" type="button" id="reloadTriggers">Muat ulang</button></p>
+      <p class="small" id="dashTriggersInfo"></p>
+      <ul id="dashTriggers"></ul>
+    </div>
+    <div class="card">
+      <h2>Teks pemicu LPWA tambahan</h2>
+      <p class="hint">Opsional, untuk LP yang belum didaftarkan di Dashboard. Pesan otomatis dari tombol WhatsApp di landing page, satu per baris (min. 4 karakter; huruf besar/kecil dan tanda baca diabaikan, dicocokkan per kata utuh). Contoh: <code>Halo, saya dari website Ruang Sanad</code>.</p>
       <textarea id="lpwa_triggers" style="min-height:90px"></textarea>
     </div>
     <div class="card">
@@ -545,6 +551,7 @@ body.embedded header .bar{display:none}
   function loadStatus(){
     return api("GET", "api/status").then(function(st){
       $("statusInfo").textContent = "Device: " + st.device + " · Hermes: " + st.hermes + " · Nomor admin: " + st.admins;
+      renderDashTriggers(st.sumber_lead || {});
       var ul = $("pauses"); ul.innerHTML = "";
       if (!st.paused || !st.paused.length) { ul.appendChild(el("li", {"class": "small", text: "Tidak ada chat yang dijeda."})); return; }
       st.paused.forEach(function(p){
@@ -559,6 +566,21 @@ body.embedded header .bar{display:none}
     }).catch(function(e){ $("statusInfo").textContent = "Gagal memuat status: " + e.message; });
   }
   $("reloadStatus").addEventListener("click", loadStatus);
+  $("reloadTriggers").addEventListener("click", loadStatus);
+
+  function renderDashTriggers(src){
+    var ul = $("dashTriggers"); ul.innerHTML = "";
+    var info = $("dashTriggersInfo");
+    if (!src.connected) { info.textContent = "Dashboard belum terhubung (DASHBOARD_URL / DASHBOARD_INGEST_TOKEN kosong). CTWA hanya dikenali dari data iklan WhatsApp."; return; }
+    if (!src.loaded) { info.textContent = "Belum berhasil mengambil teks pemicu dari Dashboard. Cek log bridge."; return; }
+    var list = src.pemicu || [];
+    info.textContent = list.length + " teks pemicu · diambil " + fmt(src.fetched_at);
+    if (!list.length) { ul.appendChild(el("li", {"class": "small", text: "Belum ada sumber aktif berjenis CTWA/LPWA yang punya teks pemicu."})); return; }
+    list.forEach(function(t){
+      ul.appendChild(el("li", {}, [el("div", {"class": "grow"}, [
+        el("b", {text: t.jenis === "ctwa" ? "CTWA" : "LPWA"}), el("span", {text: " · “" + t.teks + "”"})])]));
+    });
+  }
 
   function loadPreview(){ api("GET", "api/prompt-preview").then(function(t){ $("preview").textContent = t; }); }
   $("previewBox").addEventListener("toggle", function(){ if ($("previewBox").open) loadPreview(); });
