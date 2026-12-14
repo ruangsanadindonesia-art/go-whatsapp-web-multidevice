@@ -42,6 +42,7 @@ type Config struct {
 	StateFile    string
 	SettingsFile string
 	LearningFile string
+	DraftFile    string
 	MediaDir     string
 	Typing       bool
 
@@ -84,6 +85,7 @@ func loadConfig() (Config, error) {
 		StateFile:          env("STATE_FILE", "/data/state.json"),
 		SettingsFile:       env("SETTINGS_FILE", "/data/settings.json"),
 		LearningFile:       env("LEARNING_FILE", "/data/learning.json"),
+		DraftFile:          env("DRAFT_FILE", "/data/drafts.json"),
 		MediaDir:           env("MEDIA_DIR", "/data/media"),
 		AdminToken:         os.Getenv("ADMIN_TOKEN"),
 		DashboardURL:       strings.TrimRight(strings.TrimSpace(os.Getenv("DASHBOARD_URL")), "/"),

@@ -62,6 +62,13 @@ details summary{cursor:pointer;color:var(--accent);font-size:14px}
 .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 select{padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--input);color:var(--text);font:inherit}
 body.embedded header .bar{display:none}
+.draftcard{border-color:var(--warn);background:#fff8ee}
+@media (prefers-color-scheme:dark){.draftcard{background:#2a2216}}
+.draftcard ul{margin:6px 0 0;padding-left:20px}
+.draftcard .warn{color:var(--danger);font-size:13px;font-weight:600;margin:8px 0 0}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.thumbs figure{margin:0;font-size:11px;color:var(--muted);text-align:center}
+.thumbs img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block}
 </style>
 </head>
 <body>
@@ -76,9 +83,24 @@ body.embedded header .bar{display:none}
     <button data-tab="instr">Instruksi</button>
     <button data-tab="media">Galeri Gambar</button>
     <button data-tab="ops">Operasional</button>
+    <button data-tab="history">Riwayat</button>
   </nav>
 </header>
 <main>
+  <div id="draftBox" class="card draftcard" hidden>
+    <h2>📝 Draf perubahan dari <span id="draftBy">Claude</span></h2>
+    <p class="hint">Belum berlaku. AI tetap memakai pengaturan lama sampai admin menekan <b>Terapkan</b>. <span id="draftWhen"></span></p>
+    <p class="small" id="draftNote"></p>
+    <ul id="draftChanges"></ul>
+    <div class="thumbs" id="draftThumbs"></div>
+    <p class="warn" id="draftConflicts" hidden></p>
+    <div class="btns">
+      <button class="btn primary" id="draftApply" type="button">Terapkan draf</button>
+      <button class="btn danger" id="draftDiscard" type="button">Buang draf</button>
+      <button class="btn" id="draftPreviewBtn" type="button">Pratinjau instruksi draf</button>
+    </div>
+    <pre id="draftPreview" hidden></pre>
+  </div>
   <section id="tab-status" class="active">
     <div class="card">
       <label class="switch"><input type="checkbox" id="enabled"> CS AI aktif membalas chat</label>
@@ -238,6 +260,15 @@ body.embedded header .bar{display:none}
     </div>
     <p class="small" id="updatedInfo"></p>
   </section>
+
+  <section id="tab-history">
+    <div class="card">
+      <h2>Riwayat perubahan</h2>
+      <p class="hint">Mencatat simpanan admin, draf dari Claude (MCP), dan penerapannya. <b>Kembalikan</b> membuat draf berisi pengaturan sebelum perubahan itu; draf baru berlaku setelah diterapkan. Gambar yang sudah dihapus tidak ikut kembali.</p>
+      <ul id="historyList" class="list"></ul>
+      <button class="btn" id="reloadHistory" type="button">↻ Muat ulang</button>
+    </div>
+  </section>
 </main>
 <div class="savebar"><div class="in"><span id="saveMsg" class="msg">Belum ada perubahan.</span><button class="btn primary" id="save">Simpan</button></div></div>
 
@@ -278,6 +309,7 @@ body.embedded header .bar{display:none}
       document.querySelectorAll("main section").forEach(function(s){ s.classList.toggle("active", s.id === "tab-" + b.dataset.tab); });
       if (b.dataset.tab === "status") loadStatus();
       if (b.dataset.tab === "learning") loadLearning();
+      if (b.dataset.tab === "history") loadHistory();
     });
   });
 
@@ -433,7 +465,7 @@ body.embedded header .bar{display:none}
       return el("div", {}, [el("label", {text: label}), c]);
     }
     var head = el("div", {}, [el("b", {text: l.title || "Pelajaran baru"}), el("span", {"class": "badge " + (l.status || "draft"), text: STATUS_LABEL[l.status] || "Draft"}),
-      el("span", {"class": "small", text: l.id ? "  ·  " + (l.source === "ai" ? "draft AI" : "manual") + " · " + fmt(l.updated_at) + " oleh " + (l.updated_by || "-") : ""})]);
+      el("span", {"class": "small", text: l.id ? "  ·  " + (l.source === "ai" ? "draft AI" : l.source === "mcp" ? "dari Claude (MCP)" : "manual") + " · " + fmt(l.updated_at) + " oleh " + (l.updated_by || "-") : ""})]);
     var btns = [el("button", {"class": "btn", type: "button", text: "Simpan isi", onclick: function(){ saveLesson(draft); }})];
     if (l.status !== "active") btns.push(el("button", {"class": "btn primary", type: "button", text: "Aktifkan", onclick: function(){ saveLesson(draft, "active"); }}));
     if (l.id && l.status !== "archived") btns.push(el("button", {"class": "btn", type: "button", text: l.status === "active" ? "Nonaktifkan (arsip)" : "Arsipkan", onclick: function(){ saveLesson(draft, "archived"); }}));
@@ -588,9 +620,91 @@ body.embedded header .bar{display:none}
   function load(){
     return api("GET", "api/settings").then(function(s){ settings = s; dirty = false; render(); setMsg("Belum ada perubahan."); });
   }
+
+  // Draft from Claude (MCP): shown on every tab, applied only by an admin here.
+  var draftStamp = "";
+  function renderDraft(v){
+    var box = $("draftBox"), d = v && v.draft;
+    if (!d) { box.hidden = true; draftStamp = ""; return; }
+    box.hidden = false;
+    $("draftBy").textContent = d.source === "mcp" ? "Claude (MCP)" : (d.by || "admin");
+    $("draftWhen").textContent = "Dibuat " + fmt(d.created_at) + ", terakhir diubah " + fmt(d.updated_at) + ".";
+    $("draftNote").textContent = d.note ? "Catatan: " + d.note : "";
+    var ul = $("draftChanges"); ul.textContent = "";
+    var changes = v.changes || [];
+    if (!changes.length) ul.appendChild(el("li", {text: "Tidak ada perbedaan dengan pengaturan sekarang."}));
+    changes.forEach(function(c){ ul.appendChild(el("li", {text: c})); });
+    var th = $("draftThumbs"); th.textContent = "";
+    var live = {};
+    (settings && settings.media || []).forEach(function(m){ live[m.code] = m.file; });
+    (d.settings.media || []).forEach(function(m){
+      if (live[m.code] === m.file) return;
+      th.appendChild(el("figure", {}, [el("img", {alt: m.code, src: BASE + "draft-media/" + encodeURIComponent(m.code) + "?t=" + encodeURIComponent(m.uploaded_at || "")}),
+        document.createTextNode(m.code)]));
+    });
+    var cf = v.conflicts || [];
+    $("draftConflicts").hidden = !cf.length;
+    $("draftConflicts").textContent = cf.length ? "Admin sudah mengubah bagian ini setelah draf dibuat: " + cf.join(", ") + ". Menerapkan draf akan menimpa perubahan itu." : "";
+    var stamp = d.updated_at;
+    if (draftStamp && draftStamp !== stamp) $("draftPreview").hidden = true;
+    draftStamp = stamp;
+  }
+  function loadDraft(){
+    return api("GET", "api/draft").then(renderDraft).catch(function(){});
+  }
+  $("draftApply").addEventListener("click", function(){
+    if (dirty && !confirm("Ada perubahan di halaman ini yang belum disimpan dan akan hilang. Lanjutkan menerapkan draf?")) return;
+    var btn = $("draftApply");
+    function run(force){
+      btn.disabled = true;
+      return api("POST", "api/draft/apply", force ? {force: true} : {}).then(function(){
+        setMsg("✅ Draf diterapkan dan langsung berlaku.", "ok");
+        return Promise.all([load(), loadDraft()]);
+      }).catch(function(e){
+        if (!force && /sudah diubah admin/.test(e.message) && confirm(e.message + "\n\nTetap terapkan dan timpa bagian itu?")) return run(true);
+        alert(e.message);
+      }).then(function(){ btn.disabled = false; });
+    }
+    if (!confirm("Terapkan draf ini? Perubahan langsung dipakai AI.")) return;
+    run(false);
+  });
+  $("draftDiscard").addEventListener("click", function(){
+    if (!confirm("Buang draf ini? Isinya tetap tercatat di Riwayat, tetapi gambar draf ikut terhapus.")) return;
+    api("DELETE", "api/draft").then(loadDraft).catch(function(e){ alert(e.message); });
+  });
+  $("draftPreviewBtn").addEventListener("click", function(){
+    var pre = $("draftPreview");
+    if (!pre.hidden) { pre.hidden = true; return; }
+    api("GET", "api/draft/prompt-preview").then(function(t){ pre.textContent = t; pre.hidden = false; }).catch(function(e){ alert(e.message); });
+  });
+
+  var ACTION_LABEL = {settings_save: "Admin menyimpan", draft_update: "Draf diubah", draft_media_add: "Gambar draf ditambah",
+    draft_media_delete: "Gambar dihapus di draf", draft_discard: "Draf dibuang", draft_apply: "Draf diterapkan",
+    restore_to_draft: "Draf pemulihan dibuat", learning_analyze: "Analisis Belajar dari Admin", lesson_save: "Draf pelajaran disimpan"};
+  function loadHistory(){
+    return api("GET", "api/history?limit=100").then(function(list){
+      var ul = $("historyList"); ul.textContent = "";
+      if (!list || !list.length) { ul.appendChild(el("li", {"class": "small", text: "Belum ada riwayat."})); return; }
+      list.forEach(function(h){
+        var who = (h.source === "mcp" ? "Claude (MCP)" : "admin") + (h.by ? " · " + h.by : "");
+        var lines = (h.summary || []).map(function(x){ return el("div", {"class": "small", text: "• " + x}); });
+        if (h.note) lines.push(el("div", {"class": "small", text: "Catatan: " + h.note}));
+        var kids = [el("div", {"class": "grow"}, [el("div", {}, [el("b", {text: ACTION_LABEL[h.action] || h.action}),
+          el("span", {"class": "small", text: "  ·  " + fmt(h.at) + " · " + who})])].concat(lines))];
+        if (h.restorable) kids.push(el("button", {"class": "btn", type: "button", text: "Kembalikan ke sebelum ini", onclick: function(){
+          if (!confirm("Buat draf berisi pengaturan sebelum perubahan ini? Draf baru berlaku setelah diterapkan.")) return;
+          api("POST", "api/history/" + encodeURIComponent(h.id) + "/restore").then(function(){ loadDraft(); window.scrollTo({top: 0, behavior: "smooth"}); })
+            .catch(function(e){ alert(e.message); }); }}));
+        ul.appendChild(el("li", {}, kids));
+      });
+    }).catch(function(e){ $("historyList").textContent = "Gagal memuat: " + e.message; });
+  }
+  $("reloadHistory").addEventListener("click", loadHistory);
+  setInterval(function(){ if (!document.hidden) loadDraft(); }, 30000);
+  document.addEventListener("visibilitychange", function(){ if (!document.hidden) loadDraft(); });
   window.addEventListener("beforeunload", function(e){ if (dirty) { e.preventDefault(); e.returnValue = ""; } });
 
-  Promise.all([load(), api("GET", "api/defaults").then(function(d){ defaults = d; $("locked").textContent = d.locked_rules; }), loadStatus()])
+  Promise.all([load().then(loadDraft), api("GET", "api/defaults").then(function(d){ defaults = d; $("locked").textContent = d.locked_rules; }), loadStatus()])
     .catch(function(e){ setMsg("❌ Gagal memuat: " + e.message, "err"); });
 })();
 </script>

@@ -228,6 +228,7 @@ func restServer(_ *cobra.Command, _ []string) {
 			User:     userUsecase,
 			Message:  messageUsecase,
 			Group:    groupUsecase,
+			CSAI:     csaiMCPClient(),
 		})
 	}
 

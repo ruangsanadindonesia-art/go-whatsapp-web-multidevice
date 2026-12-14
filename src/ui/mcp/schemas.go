@@ -160,3 +160,44 @@ const appSchema = `{
     {"if": {"properties": {"action": {"const": "login_code"}}}, "then": {"required": ["phone"]}}
   ]
 }`
+
+const csaiReadSchema = `{
+  "type": "object",
+  "required": ["action"],
+  "additionalProperties": false,
+  "properties": {
+    "action": {"type": "string", "enum": ["get_settings","get_draft","preview_prompt","history","learning"], "description": "get_settings: live settings; get_draft: the pending draft with a summary of its changes and conflicts; preview_prompt: the full system prompt the AI receives; history: change log; learning: Belajar dari Admin cases and lessons"},
+    "section": {"type": "string", "enum": ["all","status","paket","knowledge","sumber_lead","belajar","instruksi","galeri","operasional"], "description": "get_settings: limit to one /cs-ai tab (default all)"},
+    "target": {"type": "string", "enum": ["live","draft"], "description": "preview_prompt: preview the live settings (default) or the draft"},
+    "source": {"type": "string", "enum": ["","ctwa","lpwa"], "description": "preview_prompt: preview as a lead from this source (empty = organic)"},
+    "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "history: number of entries (default 30)"}
+  }
+}`
+
+const csaiWriteSchema = `{
+  "type": "object",
+  "required": ["action"],
+  "additionalProperties": false,
+  "properties": {
+    "action": {"type": "string", "enum": ["update_draft","discard_draft","upload_image","delete_image","restore_history","analyze_learning","save_lesson"]},
+    "changes": {"type": "object", "minProperties": 1, "description": "update_draft: top-level settings keys with their full new value"},
+    "note": {"type": "string", "maxLength": 500, "description": "update_draft: short reason shown to the admin"},
+    "code": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$", "description": "upload_image/delete_image: image code used as [[GAMBAR:code]]"},
+    "image_url": {"type": "string", "description": "upload_image: public http(s) URL of a JPG/PNG/WEBP up to 5 MB"},
+    "description": {"type": "string", "maxLength": 500, "description": "upload_image: when the AI should send the image"},
+    "caption": {"type": "string", "maxLength": 1000, "description": "upload_image: caption the lead sees (optional)"},
+    "history_id": {"type": "string", "description": "restore_history: id of a restorable history entry"},
+    "lesson_id": {"type": "string", "description": "save_lesson: id of an existing draft lesson to edit; omit to create"},
+    "title": {"type": "string", "description": "save_lesson: lesson title"},
+    "when": {"type": "string", "description": "save_lesson: situation that triggers the lesson"},
+    "response": {"type": "string", "description": "save_lesson: how the AI should respond"},
+    "example": {"type": "string", "description": "save_lesson: example wording (optional)"}
+  },
+  "allOf": [
+    {"if": {"properties": {"action": {"const": "update_draft"}}}, "then": {"required": ["changes"]}},
+    {"if": {"properties": {"action": {"const": "upload_image"}}}, "then": {"required": ["code","image_url","description"]}},
+    {"if": {"properties": {"action": {"const": "delete_image"}}}, "then": {"required": ["code"]}},
+    {"if": {"properties": {"action": {"const": "restore_history"}}}, "then": {"required": ["history_id"]}},
+    {"if": {"properties": {"action": {"const": "save_lesson"}}}, "then": {"required": ["title","when","response"]}}
+  ]
+}`

@@ -47,6 +47,8 @@ GOWA implements RFC 7591 Dynamic Client Registration for compatibility with clie
 
 Because registration is unauthenticated, GOWA limits registration documents to 16 KiB, each redirect URI to 2 KiB, new registrations to 40 per hour, and stored dynamic clients to 1,000. Registrations that remain unused for 24 hours are pruned before accepting new clients. These durable global limits protect the OAuth SQLite database across restarts. If a deployment still reaches the client cap, remove obsolete rows from `oauth_clients` during a maintenance window or replace the OAuth database to start with a new authorization-server state; deleting clients also invalidates their grants and tokens.
 
+When `CS_AI_ADMIN_URL` and `CS_AI_ADMIN_TOKEN` are also set, the same connector gets the `cs_ai_read` and `cs_ai_write` tools for the `/cs-ai` settings page. Their changes are kept as a draft that an admin applies on `/cs-ai`; see [cs-ai-hermes.md](cs-ai-hermes.md#mengatur-cs-ai-dari-claude-mcp).
+
 ## `APP_BASE_PATH`
 
 For a deployment using:

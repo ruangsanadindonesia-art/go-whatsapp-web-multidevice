@@ -14,7 +14,7 @@ import (
 )
 
 type seenRequest struct {
-	method, uri, token, user, auth, cookie, body string
+	method, uri, token, user, auth, cookie, body, source string
 }
 
 func fakeBridge(t *testing.T) (*httptest.Server, func() seenRequest) {
@@ -25,7 +25,7 @@ func fakeBridge(t *testing.T) (*httptest.Server, func() seenRequest) {
 		b, _ := io.ReadAll(r.Body)
 		mu.Lock()
 		last = seenRequest{r.Method, r.URL.RequestURI(), r.Header.Get("X-CS-AI-Token"), r.Header.Get("X-CS-AI-User"),
-			r.Header.Get("Authorization"), r.Header.Get("Cookie"), string(b)}
+			r.Header.Get("Authorization"), r.Header.Get("Cookie"), string(b), r.Header.Get("X-CS-AI-Source")}
 		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true}`))
@@ -69,6 +69,7 @@ func TestCSAIProxyRequiresBasicAuthAndForwards(t *testing.T) {
 	req.SetBasicAuth("stage", "pw")
 	req.Header.Set("Cookie", "session=abc")
 	req.Header.Set("X-CS-AI-Token", "forged-by-client")
+	req.Header.Set("X-CS-AI-Source", "mcp")
 	resp, err = app.Test(req)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -82,6 +83,7 @@ func TestCSAIProxyRequiresBasicAuthAndForwards(t *testing.T) {
 	require.Equal(t, "stage", got.user)
 	require.Empty(t, got.auth, "the GOWA password must not reach the bridge")
 	require.Empty(t, got.cookie)
+	require.Empty(t, got.source, "a browser must not be able to pose as the MCP client")
 	require.Equal(t, `{"enabled":true}`, got.body)
 
 	req = httptest.NewRequest(http.MethodGet, "/cs-ai", nil)
@@ -137,4 +139,15 @@ func TestCSAIProxyBridgeDown(t *testing.T) {
 	resp, err := app.Test(req)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusBadGateway, resp.StatusCode)
+}
+
+func TestCSAIMCPClientNeedsTheSameConditionsAsTheProxy(t *testing.T) {
+	setCSAIConfig(t, "http://bridge:8650", "secret", "", []string{"stage:pw"})
+	require.NotNil(t, csaiMCPClient())
+
+	setCSAIConfig(t, "http://bridge:8650", "secret", "", nil)
+	require.Nil(t, csaiMCPClient(), "without Basic Auth the MCP endpoint is public")
+
+	setCSAIConfig(t, "", "secret", "", []string{"stage:pw"})
+	require.Nil(t, csaiMCPClient())
 }

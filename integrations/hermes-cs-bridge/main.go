@@ -56,6 +56,12 @@ func main() {
 		os.Exit(1)
 	}
 	bridge.learning = learning
+	drafts, err := LoadDrafts(cfg.DraftFile, settings)
+	if err != nil {
+		log.Error("cannot load drafts", "file", cfg.DraftFile, "err", err)
+		os.Exit(1)
+	}
+	bridge.drafts = drafts
 	outbox, err := NewDashboardOutbox(cfg, log)
 	if err != nil {
 		log.Error("cannot open dashboard outbox", "dir", cfg.DashboardOutboxDir, "err", err)

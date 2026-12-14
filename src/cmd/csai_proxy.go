@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/config"
+	domainCSAI "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/csai"
+	infraCSAI "github.com/aldinokemal/go-whatsapp-web-multidevice/infrastructure/csai"
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/proxy"
 	"github.com/sirupsen/logrus"
@@ -38,6 +40,7 @@ func newCSAIProxyHandler(target, token, basePath string) fiber.Handler {
 		h := &c.Request().Header
 		h.Del(fiber.HeaderAuthorization) // never forward the GOWA password
 		h.Del(fiber.HeaderCookie)
+		h.Del("X-CS-AI-Source") // only GOWA's MCP client may mark a request as MCP
 		h.Set("X-CS-AI-Token", token)
 		h.Set("X-CS-AI-User", authUsername(c))
 
@@ -48,4 +51,14 @@ func newCSAIProxyHandler(target, token, basePath string) fiber.Handler {
 		c.Response().Header.Del("X-CS-AI-Token")
 		return nil
 	}
+}
+
+// csaiMCPClient returns the client for the CS AI MCP tools, or nil when the
+// /cs-ai page is not mounted (same conditions as registerCSAIProxy). Only the
+// Basic Auth and OAuth MCP endpoints get it, never the private-key MCP.
+func csaiMCPClient() domainCSAI.IAdminClient {
+	if config.CSAIAdminURL == "" || config.CSAIAdminToken == "" || len(config.AppBasicAuthCredential) == 0 {
+		return nil
+	}
+	return infraCSAI.NewClient(config.CSAIAdminURL, config.CSAIAdminToken)
 }

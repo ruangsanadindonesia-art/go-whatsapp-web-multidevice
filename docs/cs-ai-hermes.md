@@ -196,6 +196,7 @@ perubahan berlaku langsung setelah **Simpan**, tanpa restart.
 | Instruksi | Instruksi CS (gaya, emoji, alur, fakta program), tombol kembalikan default, aturan tetap (hanya baca), pratinjau instruksi lengkap yang diterima AI |
 | Galeri Gambar | Unggah JPG/PNG/WEBP maks 5 MB dengan kode, keterangan "kapan dikirim", caption. Unggah dengan kode yang sama untuk mengganti |
 | Operasional | Nomor admin, lama jeda, penggabungan pesan, batas pesan per jam, indikator "mengetik", pesan otomatis |
+| Riwayat | Catatan perubahan (simpanan admin, draf dari Claude lewat MCP, penerapan draf) dan tombol "Kembalikan ke sebelum ini" |
 
 Cara kerjanya: GOWA memeriksa Basic Auth, lalu meneruskan `/cs-ai` ke bridge dengan
 token rahasia (`X-CS-AI-Token`) dan nama user yang login. Bridge menolak semua
@@ -204,6 +205,39 @@ halaman itu sendiri, untuk mencegah CSRF. Pengaturan disimpan di
 `/opt/gowa-deploy/cs-bridge-data/settings.json`, kasus/pelajaran di `learning.json`
 (`LEARNING_FILE`), gambar di
 `/opt/gowa-deploy/cs-bridge-data/media/`. Folder itu sebaiknya ikut di-backup.
+
+### Mengatur `/cs-ai` dari Claude (MCP)
+
+Kalau MCP GOWA aktif (`MCP_ENABLED=true`, lihat [mcp-oauth.md](mcp-oauth.md)) dan
+halaman `/cs-ai` sudah aktif, endpoint `/mcp` GOWA mendapat dua tool tambahan:
+
+| Tool | Isi |
+|---|---|
+| `cs_ai_read` | `get_settings` (semua tab atau satu `section`: `status`, `paket`, `knowledge`, `sumber_lead`, `belajar`, `instruksi`, `galeri`, `operasional`), `get_draft`, `preview_prompt` (live atau draf, per sumber lead), `history`, `learning` |
+| `cs_ai_write` | `update_draft`, `discard_draft`, `upload_image` (unduh dari URL publik, maks 5 MB), `delete_image`, `restore_history`, `analyze_learning`, `save_lesson` |
+
+Aturan yang dijaga bridge, bukan oleh Claude:
+
+- **Semua perubahan dari MCP masuk satu draf.** AI tetap memakai pengaturan lama
+  sampai admin membuka `/cs-ai`, membaca kotak "Draf perubahan", lalu menekan
+  **Terapkan draf** (atau **Buang draf**). MCP tidak bisa menyimpan langsung,
+  menerapkan draf, atau mengubah galeri live.
+- Draf hanya menerapkan bagian yang diubah. Kalau admin mengubah bagian yang sama
+  setelah draf dibuat, tombol Terapkan menampilkan peringatan dan meminta konfirmasi.
+- Gambar yang diunggah lewat MCP disimpan sebagai file draf; gambar live tetap
+  terkirim sampai draf diterapkan. Membuang draf menghapus file draf itu.
+  `image_url` harus alamat publik (alamat lokal/jaringan internal ditolak).
+- Pelajaran dari MCP selalu berstatus draft; admin mengaktifkannya di tab Belajar
+  dari Admin. Pelajaran yang sudah aktif tidak bisa diubah lewat MCP.
+- Tab **Riwayat** mencatat simpanan admin, draf MCP, dan penerapan. Entri yang
+  mengganti pengaturan live bisa dikembalikan: hasilnya draf baru, yang juga harus
+  diterapkan admin. Gambar yang sudah dihapus tidak ikut kembali.
+- Tool ini hanya dipasang pada MCP yang dilindungi Basic Auth atau OAuth, tidak
+  pada MCP kunci privat (`/api/private/.../mcp`).
+
+Draf dan riwayat disimpan di `drafts.json` (`DRAFT_FILE`, default
+`/data/drafts.json`, satu folder dengan `settings.json`). Tidak ada variabel baru
+yang wajib diisi.
 
 **Edukasi CLEAR:** Pada tahap Explain, AI menghubungkan nilai belajar Al-Qur'an dengan manfaat praktis berdasarkan kebutuhan leads. Jawaban harga tetap diberikan langsung ketika ditanya. Knowledge Produk yang belum aktif tidak ikut dikirim ke Hermes. Draft awal Tahsin Reguler ada di [dokumen review](cs-ai-product-knowledge-draft.md). Setelah review, aktifkan pada tab Knowledge Produk dan simpan. Pengaturan lama akan mendapat satu draft nonaktif tanpa mengubah harga atau konfigurasi lain.
 

@@ -4,6 +4,7 @@ import (
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/config"
 	domainApp "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/app"
 	domainChat "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/chat"
+	domainCSAI "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/csai"
 	domainGroup "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/group"
 	domainMessage "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/message"
 	domainSend "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/send"
@@ -21,9 +22,13 @@ type Deps struct {
 	User     domainUser.IUserUsecase
 	Message  domainMessage.IMessageUsecase
 	Group    domainGroup.IGroupUsecase
+	// CSAI, when set, adds the cs_ai_read and cs_ai_write tools for the
+	// /cs-ai settings page. Leave nil where /cs-ai is not authenticated.
+	CSAI domainCSAI.IAdminClient
 }
 
-// NewServer builds the MCPServer with the 6 consolidated tools registered.
+// NewServer builds the MCPServer with the 6 consolidated tools registered,
+// plus the 2 CS AI settings tools when deps.CSAI is set.
 func NewServer(deps Deps, resolver deviceResolver) *server.MCPServer {
 	s := server.NewMCPServer(
 		"WhatsApp Web Multidevice MCP Server",
@@ -40,5 +45,8 @@ func NewServer(deps Deps, resolver deviceResolver) *server.MCPServer {
 	InitMcpChat(deps.Chat, deps.User, resolver).AddChatTools(s)
 	InitMcpGroup(deps.Group, resolver).AddGroupTools(s)
 	InitMcpApp(deps.App, resolver).AddAppTools(s)
+	if deps.CSAI != nil {
+		InitMcpCSAI(deps.CSAI).AddCSAITools(s)
+	}
 	return s
 }
