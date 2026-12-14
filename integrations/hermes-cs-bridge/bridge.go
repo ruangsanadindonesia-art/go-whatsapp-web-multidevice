@@ -30,6 +30,7 @@ type Bridge struct {
 	jadwal   JadwalSource   // class schedules from the Dashboard; nil = off
 	triggers TriggerSource  // CTWA/LPWA trigger texts from the Dashboard; nil = off
 	learning *LearningStore // cases/lessons learned from admin replies; nil = off
+	drafts   *DraftStore    // reviewed drafts and change history of the settings
 	log      *slog.Logger
 	now      func() time.Time
 	ctx      context.Context
@@ -66,6 +67,7 @@ var adminCmdRe = regexp.MustCompile(`(?i)^\s*AI\s+(ON|OFF|STATUS)\s*([+0-9 \-]*)
 
 func NewBridge(ctx context.Context, cfg Config, gowa Sender, agent Agent, store *Store, settings *SettingsStore, log *slog.Logger) *Bridge {
 	return &Bridge{cfg: cfg, gowa: gowa, agent: agent, store: store, settings: settings, log: log, now: time.Now, ctx: ctx,
+		drafts: &DraftStore{settings: settings}, // in memory until main loads the file
 		chats: map[string]*chat{}, seen: map[string]time.Time{}, sentID: map[string]time.Time{}}
 }
 

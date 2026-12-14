@@ -32,24 +32,39 @@ func (b *Bridge) adminRoutes(mux *http.ServeMux) {
 	if b.cfg.AdminToken == "" {
 		return
 	}
-	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, b.adminAuth(fn)) }
+	// h: admin page only. m: also reachable from the GOWA MCP tools, which
+	// mark their requests with X-CS-AI-Source: mcp. MCP can read everything but
+	// only writes drafts and draft lessons; applying stays with an admin.
+	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, b.adminAuth(b.adminOnly(fn))) }
+	m := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, b.adminAuth(fn)) }
 	h("GET "+adminPrefix, b.adminPage)
 	h("GET "+adminPrefix+"/", b.adminPage)
-	h("GET "+adminPrefix+"/api/settings", b.apiGetSettings)
+	m("GET "+adminPrefix+"/api/settings", b.apiGetSettings)
 	h("PUT "+adminPrefix+"/api/settings", b.apiPutSettings)
-	h("GET "+adminPrefix+"/api/defaults", b.apiDefaults)
-	h("GET "+adminPrefix+"/api/status", b.apiStatus)
-	h("GET "+adminPrefix+"/api/prompt-preview", b.apiPromptPreview)
+	m("GET "+adminPrefix+"/api/defaults", b.apiDefaults)
+	m("GET "+adminPrefix+"/api/status", b.apiStatus)
+	m("GET "+adminPrefix+"/api/prompt-preview", b.apiPromptPreview)
 	h("DELETE "+adminPrefix+"/api/pauses/{chat}", b.apiDeletePause)
 	h("POST "+adminPrefix+"/api/media", b.apiUploadMedia)
 	h("DELETE "+adminPrefix+"/api/media/{code}", b.apiDeleteMedia)
-	h("GET "+adminPrefix+"/media/{code}", b.apiServeMedia)
-	h("GET "+adminPrefix+"/api/learning", b.apiGetLearning)
-	h("POST "+adminPrefix+"/api/learning/analyze", b.apiAnalyzeLearning)
-	h("POST "+adminPrefix+"/api/learning/lessons", b.apiSaveLesson)
-	h("PUT "+adminPrefix+"/api/learning/lessons/{id}", b.apiSaveLesson)
+	m("GET "+adminPrefix+"/media/{code}", b.apiServeMedia)
+	m("GET "+adminPrefix+"/api/learning", b.apiGetLearning)
+	m("POST "+adminPrefix+"/api/learning/analyze", b.apiAnalyzeLearning)
+	m("POST "+adminPrefix+"/api/learning/lessons", b.apiSaveLesson)
+	m("PUT "+adminPrefix+"/api/learning/lessons/{id}", b.apiSaveLesson)
 	h("DELETE "+adminPrefix+"/api/learning/lessons/{id}", b.apiDeleteLesson)
 	h("POST "+adminPrefix+"/api/learning/cases/{id}/dismiss", b.apiDismissCase)
+
+	m("GET "+adminPrefix+"/api/draft", b.apiGetDraft)
+	m("PATCH "+adminPrefix+"/api/draft", b.apiPatchDraft)
+	m("DELETE "+adminPrefix+"/api/draft", b.apiDiscardDraft)
+	h("POST "+adminPrefix+"/api/draft/apply", b.apiApplyDraft)
+	m("POST "+adminPrefix+"/api/draft/media", b.apiDraftUploadMedia)
+	m("DELETE "+adminPrefix+"/api/draft/media/{code}", b.apiDraftDeleteMedia)
+	m("GET "+adminPrefix+"/draft-media/{code}", b.apiServeDraftMedia)
+	m("GET "+adminPrefix+"/api/draft/prompt-preview", b.apiDraftPromptPreview)
+	m("GET "+adminPrefix+"/api/history", b.apiHistory)
+	m("POST "+adminPrefix+"/api/history/{id}/restore", b.apiRestoreHistory)
 }
 
 func (b *Bridge) adminAuth(next http.HandlerFunc) http.Handler {
@@ -76,6 +91,26 @@ func (b *Bridge) adminAuth(next http.HandlerFunc) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		next(w, r)
 	})
+}
+
+// adminOnly refuses requests that the GOWA MCP tools made.
+func (b *Bridge) adminOnly(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if requestSource(r) == sourceMCP {
+			jsonErr(w, http.StatusForbidden, "aksi ini hanya bisa dilakukan admin di halaman /cs-ai")
+			return
+		}
+		next(w, r)
+	}
+}
+
+// requestSource tells admin page requests from GOWA MCP tool requests. GOWA
+// strips the header from browser requests to /cs-ai.
+func requestSource(r *http.Request) string {
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get("X-CS-AI-Source")), sourceMCP) {
+		return sourceMCP
+	}
+	return sourceAdmin
 }
 
 func adminUser(r *http.Request) string {
@@ -114,11 +149,13 @@ func (b *Bridge) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusBadRequest, "format data tidak valid: "+err.Error())
 		return
 	}
+	before := b.settings.Get()
 	saved, err := b.settings.Update(in, adminUser(r), b.now())
 	if err != nil {
 		jsonErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	b.drafts.RecordSave(before, saved, adminUser(r), b.now())
 	b.log.Info("settings updated from /cs-ai", "by", adminUser(r), "enabled", saved.Enabled)
 	jsonOut(w, http.StatusOK, saved)
 }
@@ -198,40 +235,42 @@ func (b *Bridge) apiDeletePause(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-func (b *Bridge) apiUploadMedia(w http.ResponseWriter, r *http.Request) {
+// parseMediaUpload reads the multipart image form used by the gallery. It
+// writes the error response itself and returns false on a bad request.
+func (b *Bridge) parseMediaUpload(w http.ResponseWriter, r *http.Request) (MediaItem, []byte, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxMediaBytes+(64<<10))
 	if err := r.ParseMultipartForm(maxMediaBytes); err != nil {
 		jsonErr(w, http.StatusBadRequest, "upload gagal atau file lebih dari 5 MB")
-		return
+		return MediaItem{}, nil, false
 	}
 	code := strings.ToLower(strings.TrimSpace(r.FormValue("code")))
 	if !codeRe.MatchString(code) {
 		jsonErr(w, http.StatusBadRequest, "kode hanya boleh huruf kecil, angka, - atau _ (maks 32)")
-		return
+		return MediaItem{}, nil, false
 	}
 	desc, caption := strings.TrimSpace(r.FormValue("description")), strings.TrimSpace(r.FormValue("caption"))
 	if desc == "" {
 		jsonErr(w, http.StatusBadRequest, "isi keterangan kapan gambar ini dikirim")
-		return
+		return MediaItem{}, nil, false
 	}
 	if len([]rune(desc)) > 500 || len([]rune(caption)) > 1000 {
 		jsonErr(w, http.StatusBadRequest, "keterangan atau caption terlalu panjang")
-		return
+		return MediaItem{}, nil, false
 	}
 	f, _, err := r.FormFile("file")
 	if err != nil {
 		jsonErr(w, http.StatusBadRequest, "pilih file gambar")
-		return
+		return MediaItem{}, nil, false
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, maxMediaBytes+1))
 	if err != nil || len(data) == 0 {
 		jsonErr(w, http.StatusBadRequest, "file kosong atau tidak terbaca")
-		return
+		return MediaItem{}, nil, false
 	}
 	if len(data) > maxMediaBytes {
 		jsonErr(w, http.StatusBadRequest, "file lebih dari 5 MB")
-		return
+		return MediaItem{}, nil, false
 	}
 	ctype := http.DetectContentType(data)
 	if ctype == "application/octet-stream" && len(data) > 12 && string(data[8:12]) == "WEBP" {
@@ -240,15 +279,22 @@ func (b *Bridge) apiUploadMedia(w http.ResponseWriter, r *http.Request) {
 	ext, ok := allowedImageTypes[ctype]
 	if !ok {
 		jsonErr(w, http.StatusBadRequest, "format harus JPG, PNG, atau WEBP")
+		return MediaItem{}, nil, false
+	}
+	return MediaItem{Code: code, Description: desc, Caption: caption, File: code + ext,
+		ContentType: ctype, Size: int64(len(data)), UploadedAt: b.now()}, data, true
+}
+
+func (b *Bridge) apiUploadMedia(w http.ResponseWriter, r *http.Request) {
+	item, data, ok := b.parseMediaUpload(w, r)
+	if !ok {
 		return
 	}
-	item := MediaItem{Code: code, Description: desc, Caption: caption, File: code + ext,
-		ContentType: ctype, Size: int64(len(data)), UploadedAt: b.now()}
 	if err := b.settings.PutMedia(item, data, adminUser(r), b.now()); err != nil {
 		jsonErr(w, http.StatusInternalServerError, "gagal menyimpan: "+err.Error())
 		return
 	}
-	b.log.Info("image uploaded from /cs-ai", "code", code, "bytes", len(data), "by", adminUser(r))
+	b.log.Info("image uploaded from /cs-ai", "code", item.Code, "bytes", len(data), "by", adminUser(r))
 	jsonOut(w, http.StatusOK, item)
 }
 

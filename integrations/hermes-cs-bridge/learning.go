@@ -238,6 +238,18 @@ func (ls *LearningStore) SaveLesson(in Lesson, by string, now time.Time) (Lesson
 
 var errNotFound = errors.New("tidak ditemukan")
 
+// Lesson returns one lesson by id.
+func (ls *LearningStore) Lesson(id string) (Lesson, bool) {
+	ls.mu.Lock()
+	defer ls.mu.Unlock()
+	for _, l := range ls.d.Lessons {
+		if l.ID == id {
+			return l, true
+		}
+	}
+	return Lesson{}, false
+}
+
 func (ls *LearningStore) DeleteLesson(id string) error {
 	ls.mu.Lock()
 	defer ls.mu.Unlock()
@@ -575,6 +587,9 @@ func (b *Bridge) apiAnalyzeLearning(w http.ResponseWriter, r *http.Request) {
 	// Hermes may need longer than GOWA's proxy timeout: run in the background;
 	// the page polls GET /api/learning until "running" is false.
 	by := adminUser(r)
+	if requestSource(r) == sourceMCP {
+		b.drafts.Log(by, sourceMCP, "learning_analyze", []string{fmt.Sprintf("Belajar dari Admin: analisis %d kasus baru dimulai; hasilnya draf pelajaran", b.learning.Pending())}, b.now())
+	}
 	b.wg.Add(1)
 	go func() {
 		defer b.wg.Done()
@@ -597,6 +612,23 @@ func (b *Bridge) apiSaveLesson(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.ID = r.PathValue("id") // empty on POST
+	mcp := requestSource(r) == sourceMCP
+	if mcp {
+		// Lessons from Claude stay drafts until an admin activates them, and
+		// active or archived lessons are only changed on the /cs-ai page.
+		if in.ID != "" {
+			cur, ok := b.learning.Lesson(in.ID)
+			if !ok {
+				jsonErr(w, http.StatusNotFound, "pelajaran tidak ditemukan")
+				return
+			}
+			if cur.Status != "draft" {
+				jsonErr(w, http.StatusConflict, "pelajaran yang aktif atau diarsipkan hanya bisa diubah admin di /cs-ai; buat pelajaran draf baru")
+				return
+			}
+		}
+		in.Status, in.Source = "draft", sourceMCP
+	}
 	saved, err := b.learning.SaveLesson(in, adminUser(r), b.now())
 	switch {
 	case errors.Is(err, errNotFound):
@@ -605,6 +637,14 @@ func (b *Bridge) apiSaveLesson(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusUnprocessableEntity, err.Error())
 	default:
 		b.log.Info("lesson saved from /cs-ai", "id", saved.ID, "status", saved.Status, "by", adminUser(r))
+		if mcp {
+			verb := "tambah"
+			if in.ID != "" {
+				verb = "ubah"
+			}
+			b.drafts.Log(adminUser(r), sourceMCP, "lesson_save",
+				[]string{fmt.Sprintf("Belajar dari Admin: %s pelajaran draf %q", verb, saved.Title)}, b.now())
+		}
 		jsonOut(w, http.StatusOK, saved)
 	}
 }

@@ -67,6 +67,21 @@ func TestSchemas(t *testing.T) {
 		{"send forward duration allowed", sendSchema, `{"type":"forward","phone":"628","message_id":"M1","duration":604800}`, false},
 		{"send forward duration not allowed", sendSchema, `{"type":"forward","phone":"628","message_id":"M1","duration":3600}`, true},
 
+		// ---- cs_ai_read / cs_ai_write ----
+		{"csai read settings section", csaiReadSchema, `{"action":"get_settings","section":"paket"}`, false},
+		{"csai read bad section", csaiReadSchema, `{"action":"get_settings","section":"rahasia"}`, true},
+		{"csai read unknown field", csaiReadSchema, `{"action":"get_draft","path":"../x"}`, true},
+		{"csai write update", csaiWriteSchema, `{"action":"update_draft","changes":{"instructions":"x"}}`, false},
+		{"csai write update empty", csaiWriteSchema, `{"action":"update_draft","changes":{}}`, true},
+		{"csai write update missing", csaiWriteSchema, `{"action":"update_draft"}`, true},
+		{"csai write apply not offered", csaiWriteSchema, `{"action":"apply_draft"}`, true},
+		{"csai write upload ok", csaiWriteSchema, `{"action":"upload_image","code":"brosur","image_url":"https://x/a.png","description":"d"}`, false},
+		{"csai write upload bad code", csaiWriteSchema, `{"action":"upload_image","code":"../x","image_url":"https://x/a.png","description":"d"}`, true},
+		{"csai write upload no description", csaiWriteSchema, `{"action":"upload_image","code":"brosur","image_url":"https://x/a.png"}`, true},
+		{"csai write restore missing id", csaiWriteSchema, `{"action":"restore_history"}`, true},
+		{"csai write lesson ok", csaiWriteSchema, `{"action":"save_lesson","title":"t","when":"w","response":"r"}`, false},
+		{"csai write lesson missing response", csaiWriteSchema, `{"action":"save_lesson","title":"t","when":"w"}`, true},
+
 		// ---- whatsapp_schedule ----
 		{"schedule list", scheduleSchema, `{"action":"list"}`, false},
 		{"schedule get", scheduleSchema, `{"action":"get","schedule_id":"s1"}`, false},
@@ -142,7 +157,7 @@ func TestSchemas(t *testing.T) {
 
 	// compile each schema once
 	compiled := map[string]*jsonschema.Schema{}
-	for _, raw := range []string{sendSchema, scheduleSchema, messageSchema, chatSchema, groupSchema, appSchema} {
+	for _, raw := range []string{sendSchema, scheduleSchema, messageSchema, chatSchema, groupSchema, appSchema, csaiReadSchema, csaiWriteSchema} {
 		compiled[raw] = compileSchema(t, raw)
 	}
 

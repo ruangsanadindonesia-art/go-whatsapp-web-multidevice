@@ -570,3 +570,61 @@ func (st *SettingsStore) saveLocked() error {
 	}
 	return os.Rename(tmp, st.path)
 }
+
+// Replace validates and stores next as the whole settings, gallery included.
+// It is used when a reviewed draft is applied. Image files that no item uses
+// any more are deleted.
+func (st *SettingsStore) Replace(next Settings, by string, now time.Time) (Settings, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if next.Media == nil {
+		next.Media = []MediaItem{}
+	}
+	if err := next.Validate(); err != nil {
+		return st.s, err
+	}
+	next.UpdatedAt, next.UpdatedBy = now, by
+	prev := st.s
+	st.s = next
+	if err := st.saveLocked(); err != nil {
+		st.s = prev
+		return prev, err
+	}
+	used := map[string]bool{}
+	for _, m := range next.Media {
+		used[m.File] = true
+	}
+	for _, m := range prev.Media {
+		if !used[m.File] {
+			_ = os.Remove(filepath.Join(st.mediaDir, filepath.Base(m.File)))
+		}
+	}
+	return st.s, nil
+}
+
+func (st *SettingsStore) writeMediaFile(name string, data []byte) error {
+	if st.mediaDir == "" {
+		return errors.New("media directory not configured")
+	}
+	name = filepath.Base(name)
+	tmp := filepath.Join(st.mediaDir, "."+name+".tmp")
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(st.mediaDir, name))
+}
+
+func (st *SettingsStore) removeMediaFile(name string) {
+	if st.mediaDir == "" || name == "" {
+		return
+	}
+	_ = os.Remove(filepath.Join(st.mediaDir, filepath.Base(name)))
+}
+
+func (st *SettingsStore) mediaFileExists(name string) bool {
+	if st.mediaDir == "" || name == "" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(st.mediaDir, filepath.Base(name)))
+	return err == nil
+}
