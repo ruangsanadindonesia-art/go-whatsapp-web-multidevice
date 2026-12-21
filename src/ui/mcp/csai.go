@@ -39,7 +39,7 @@ var csaiSections = map[string][]string{
 const csaiWriteDescription = `Change the CS AI settings of the /cs-ai page (Ruang Sanad WhatsApp CS AI). Nothing goes live from here: every change is saved in ONE shared draft that an admin reviews and applies with "Terapkan draf" on the /cs-ai page. Tell the user to open /cs-ai to apply it. All changes and drafts are recorded in the history.
 
 Actions:
-- update_draft: changes = object of top-level settings keys with their FULL new value (arrays replace the whole list, so read get_settings or get_draft first and send the complete list). Keys per tab:
+- update_draft: changes = object of top-level settings keys with their FULL new value (arrays replace the whole list, so read get_settings or get_draft first and send the complete list). note is required: say briefly, in Indonesian, what was added or changed and why (e.g. the source the user gave); the admin reads it first. The /cs-ai page shows the admin each added, changed or removed line under its section. Keys per tab:
   Status: enabled (bool).
   Paket & Pembayaran: packages [{code,name,price,price_next,detail}], payment_text ({PAKET} and {NOMINAL} are filled in; bank account numbers come only from this text), form_text.
   Knowledge Produk: product_knowledge [{code,name,audience,needs,big_why,benefits,method,evidence,limitations,package_codes[],enabled}].
@@ -179,7 +179,11 @@ func (h *CSAIHandler) handleWrite(ctx context.Context, request mcpg.CallToolRequ
 		if !ok || len(changes) == 0 {
 			return mcpg.NewToolResultError("changes wajib diisi: objek berisi kunci pengaturan dan nilai barunya"), nil
 		}
-		raw, err := h.client.Call(ctx, http.MethodPatch, "api/draft", map[string]any{"changes": changes, "note": request.GetString("note", "")})
+		note := strings.TrimSpace(request.GetString("note", ""))
+		if note == "" {
+			return mcpg.NewToolResultError("note wajib diisi: tulis singkat apa yang ditambah/diubah dan alasannya, admin membacanya paling atas di draf"), nil
+		}
+		raw, err := h.client.Call(ctx, http.MethodPatch, "api/draft", map[string]any{"changes": changes, "note": note})
 		if err != nil {
 			return csaiError(err), nil
 		}

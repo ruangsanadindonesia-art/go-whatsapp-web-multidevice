@@ -138,6 +138,12 @@ func TestCSAIWriteBodies(t *testing.T) {
 	res, err = h.handleWrite(context.Background(), callReq(map[string]any{"action": "update_draft"}))
 	require.NoError(t, err)
 	assert.True(t, res.IsError)
+
+	calls := len(stub.calls)
+	res, err = h.handleWrite(context.Background(), callReq(map[string]any{"action": "update_draft", "changes": map[string]any{"typing": false}, "note": "  "}))
+	require.NoError(t, err)
+	assert.True(t, res.IsError, "a draft change from Claude needs a note")
+	assert.Len(t, stub.calls, calls, "nothing is sent without a note")
 }
 
 func TestCSAIErrorsAreToolErrors(t *testing.T) {

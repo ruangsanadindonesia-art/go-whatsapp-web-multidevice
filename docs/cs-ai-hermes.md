@@ -222,6 +222,13 @@ Aturan yang dijaga bridge, bukan oleh Claude:
   sampai admin membuka `/cs-ai`, membaca kotak "Draf perubahan", lalu menekan
   **Terapkan draf** (atau **Buang draf**). MCP tidak bisa menyimpan langsung,
   menerapkan draf, atau mengubah galeri live.
+- Kotak draf menampilkan dulu **catatan Claude** (wajib di setiap `update_draft`:
+  apa yang ditambah/diubah dan alasannya), lalu **Yang ditambah dan diubah**:
+  baris baru, baris yang diubah (teks lama dicoret, teks baru di bawahnya), dan
+  baris yang dihapus, dikelompokkan per bagian (tab › kolom › judul `#` di
+  instruksi atau kode produk/paket). **Lihat semua perubahan** membuka
+  perbandingan lengkap dengan beberapa baris di sekitarnya. Ringkasan lama tetap
+  ada di bawahnya.
 - Draf hanya menerapkan bagian yang diubah. Kalau admin mengubah bagian yang sama
   setelah draf dibuat, tombol Terapkan menampilkan peringatan dan meminta konfirmasi.
 - Gambar yang diunggah lewat MCP disimpan sebagai file draf; gambar live tetap
@@ -229,7 +236,8 @@ Aturan yang dijaga bridge, bukan oleh Claude:
   `image_url` harus alamat publik (alamat lokal/jaringan internal ditolak).
 - Pelajaran dari MCP selalu berstatus draft; admin mengaktifkannya di tab Belajar
   dari Admin. Pelajaran yang sudah aktif tidak bisa diubah lewat MCP.
-- Tab **Riwayat** mencatat simpanan admin, draf MCP, dan penerapan. Entri yang
+- Tab **Riwayat** mencatat simpanan admin, draf MCP, dan penerapan. 50 entri
+  terbaru punya tombol **Lihat perubahan** dengan tampilan yang sama. Entri yang
   mengganti pengaturan live bisa dikembalikan: hasilnya draf baru, yang juga harus
   diterapkan admin. Gambar yang sudah dihapus tidak ikut kembali.
 - Tool ini hanya dipasang pada MCP yang dilindungi Basic Auth atau OAuth, tidak
