@@ -245,7 +245,7 @@ func TestDraftsPersist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ds.Patch(map[string]json.RawMessage{"typing": json.RawMessage("false")}, "", "Claude", sourceMCP, settings.Get().UpdatedAt); err != nil {
+	if _, err := ds.Patch(map[string]json.RawMessage{"typing": json.RawMessage("false")}, "uji", "Claude", sourceMCP, settings.Get().UpdatedAt); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); err != nil {

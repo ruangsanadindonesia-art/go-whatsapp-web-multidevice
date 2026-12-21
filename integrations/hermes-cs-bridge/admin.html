@@ -69,6 +69,23 @@ body.embedded header .bar{display:none}
 .thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .thumbs figure{margin:0;font-size:11px;color:var(--muted);text-align:center}
 .thumbs img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block}
+.dnote{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--warn);border-radius:8px;padding:8px 10px;margin:0 0 10px;font-size:14px;white-space:pre-wrap}
+.dnote b{display:block;font-size:12px;color:var(--muted);font-weight:600}
+.dsub{font-size:14px;margin:12px 0 4px}
+.dfield{margin-top:8px}
+.dfield>h4{font-size:13px;margin:0 0 4px}
+.dblock{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:6px 0;background:var(--card)}
+.dwhere{font-size:13px;margin-bottom:4px}
+.dwhere .small{display:block}
+.dl{font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-word;padding:1px 6px;border-radius:4px;margin:1px 0}
+.dl.add{background:#e6f6ec;color:#11633a}
+.dl.del{background:#fdecea;color:#9b2a22;text-decoration:line-through}
+.dl.ctx,.dl.skip{color:var(--muted)}
+.dl.hunk{color:var(--muted);font-weight:600;margin-top:6px}
+@media (prefers-color-scheme:dark){.dl.add{background:#173524;color:#8ee0b0}.dl.del{background:#3a1c1a;color:#f3a29b}}
+.dfull{max-height:480px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px;background:var(--card);margin-top:6px}
+.badge.add{background:#e6f6ec;color:#11633a}.badge.del{background:#fdecea;color:#9b2a22}
+@media (prefers-color-scheme:dark){.badge.add{background:#173524;color:#8ee0b0}.badge.del{background:#3a1c1a;color:#f3a29b}}
 </style>
 </head>
 <body>
@@ -90,9 +107,13 @@ body.embedded header .bar{display:none}
   <div id="draftBox" class="card draftcard" hidden>
     <h2>📝 Draf perubahan dari <span id="draftBy">Claude</span></h2>
     <p class="hint">Belum berlaku. AI tetap memakai pengaturan lama sampai admin menekan <b>Terapkan</b>. <span id="draftWhen"></span></p>
-    <p class="small" id="draftNote"></p>
-    <ul id="draftChanges"></ul>
+    <div id="draftNotes"></div>
+    <h3 class="dsub">Yang ditambah dan diubah</h3>
+    <div id="draftDiff"></div>
     <div class="thumbs" id="draftThumbs"></div>
+    <details id="draftAllWrap"><summary>Lihat semua perubahan</summary><div id="draftAll"></div></details>
+    <h3 class="dsub">Ringkasan</h3>
+    <ul id="draftChanges"></ul>
     <p class="warn" id="draftConflicts" hidden></p>
     <div class="btns">
       <button class="btn primary" id="draftApply" type="button">Terapkan draf</button>
@@ -623,13 +644,78 @@ body.embedded header .bar{display:none}
 
   // Draft from Claude (MCP): shown on every tab, applied only by an admin here.
   var draftStamp = "";
+  // Comparison of settings, grouped by the place each change sits in.
+  function diffWhere(fd, b){
+    var w = (b.where || []).slice();
+    if (w[0] === fd.name) w.shift();
+    return w;
+  }
+  function diffBadge(b){
+    if (b.kind === "tambah") return el("span", {"class": "badge add", text: (b.added || []).length + (b.more || 0) + " baris baru"});
+    if (b.kind === "hapus") return el("span", {"class": "badge del", text: (b.removed || []).length + (b.more || 0) + " baris dihapus"});
+    return el("span", {"class": "badge draft", text: "diubah"});
+  }
+  function diffLine(op, text){
+    var cls = op === "+" ? "add" : op === "-" ? "del" : op === "@" ? "hunk" : op === "~" ? "skip" : "ctx";
+    var t = op === "+" ? "+ " + text : op === "-" ? "− " + text : op === "@" ? text : op === "~" ? "⋯" : "  " + text;
+    return el("div", {"class": "dl " + cls, text: t});
+  }
+  // renderDiffBlocks shows, per field, where lines were added, changed or
+  // removed: old text struck through, new text below it.
+  function renderDiffBlocks(box, diffs){
+    box.textContent = "";
+    (diffs || []).forEach(function(fd){
+      var f = el("div", {"class": "dfield"}, [el("h4", {text: fd.name})]);
+      (fd.blocks || []).forEach(function(b){
+        var w = diffWhere(fd, b);
+        var head = el("div", {"class": "dwhere"}, [el("b", {text: w.length ? w[w.length - 1] : fd.name}), diffBadge(b)]);
+        if (w.length > 1) head.appendChild(el("span", {"class": "small", text: w.slice(0, -1).join(" › ")}));
+        var kids = [head];
+        (b.removed || []).forEach(function(x){ kids.push(diffLine("-", x)); });
+        (b.added || []).forEach(function(x){ kids.push(diffLine("+", x)); });
+        if (b.more) kids.push(el("div", {"class": "small", text: "… dan " + b.more + " baris lagi (lihat semua perubahan)."}));
+        f.appendChild(el("div", {"class": "dblock"}, kids));
+      });
+      if (fd.truncated) f.appendChild(el("div", {"class": "small", text: "Perubahannya banyak, jadi sebagian tidak ditampilkan."}));
+      box.appendChild(f);
+    });
+  }
+  // renderDiffFull shows every changed line with a few unchanged lines around it.
+  function renderDiffFull(box, diffs){
+    box.textContent = "";
+    (diffs || []).forEach(function(fd){
+      var f = el("div", {"class": "dfield"}, [el("h4", {text: fd.name})]);
+      var lines = el("div", {"class": "dfull"});
+      (fd.lines || []).forEach(function(l){ lines.appendChild(diffLine(l.op, l.text)); });
+      f.appendChild(lines);
+      if (fd.truncated) f.appendChild(el("div", {"class": "small", text: "Perbandingan dipotong karena terlalu panjang."}));
+      box.appendChild(f);
+    });
+  }
+  function noteLabel(n){ return n.source === "mcp" ? "Catatan Claude" : "Catatan " + (n.by || "admin"); }
   function renderDraft(v){
     var box = $("draftBox"), d = v && v.draft;
     if (!d) { box.hidden = true; draftStamp = ""; return; }
     box.hidden = false;
     $("draftBy").textContent = d.source === "mcp" ? "Claude (MCP)" : (d.by || "admin");
     $("draftWhen").textContent = "Dibuat " + fmt(d.created_at) + ", terakhir diubah " + fmt(d.updated_at) + ".";
-    $("draftNote").textContent = d.note ? "Catatan: " + d.note : "";
+    var nb = $("draftNotes"); nb.textContent = "";
+    var notes = (d.notes || []).slice().reverse();
+    if (!notes.length && d.note) notes = [{text: d.note, source: d.source, by: d.by, at: d.updated_at}];
+    if (notes.length) {
+      nb.appendChild(el("div", {"class": "dnote"}, [el("b", {text: noteLabel(notes[0]) + (notes[0].at ? " · " + fmt(notes[0].at) : "")}), document.createTextNode(notes[0].text)]));
+      if (notes.length > 1) {
+        var older = el("details", {}, [el("summary", {text: "Catatan sebelumnya (" + (notes.length - 1) + ")"})]);
+        notes.slice(1).forEach(function(n){ older.appendChild(el("div", {"class": "dnote"}, [el("b", {text: noteLabel(n) + " · " + fmt(n.at)}), document.createTextNode(n.text)])); });
+        nb.appendChild(older);
+      }
+    }
+    var diffs = v.diff || [];
+    renderDiffBlocks($("draftDiff"), diffs);
+    if (!diffs.length) $("draftDiff").appendChild(el("p", {"class": "small", text: "Tidak ada baris yang berubah di teks pengaturan (lihat ringkasan dan gambar)."}));
+    $("draftAllWrap").hidden = !diffs.length;
+    if ($("draftAllWrap").open) renderDiffFull($("draftAll"), diffs);
+    lastDiff = diffs;
     var ul = $("draftChanges"); ul.textContent = "";
     var changes = v.changes || [];
     if (!changes.length) ul.appendChild(el("li", {text: "Tidak ada perbedaan dengan pengaturan sekarang."}));
@@ -649,6 +735,8 @@ body.embedded header .bar{display:none}
     if (draftStamp && draftStamp !== stamp) $("draftPreview").hidden = true;
     draftStamp = stamp;
   }
+  var lastDiff = [];
+  $("draftAllWrap").addEventListener("toggle", function(){ if ($("draftAllWrap").open) renderDiffFull($("draftAll"), lastDiff); });
   function loadDraft(){
     return api("GET", "api/draft").then(renderDraft).catch(function(){});
   }
@@ -689,6 +777,14 @@ body.embedded header .bar{display:none}
         var who = (h.source === "mcp" ? "Claude (MCP)" : "admin") + (h.by ? " · " + h.by : "");
         var lines = (h.summary || []).map(function(x){ return el("div", {"class": "small", text: "• " + x}); });
         if (h.note) lines.push(el("div", {"class": "small", text: "Catatan: " + h.note}));
+        if (h.diff && h.diff.length) {
+          var blocks = el("div"), full = el("div");
+          var all = el("details", {}, [el("summary", {text: "Lihat semua baris"}), full]);
+          all.addEventListener("toggle", function(){ if (all.open && !full.childNodes.length) renderDiffFull(full, h.diff); });
+          var wrap = el("details", {}, [el("summary", {text: "Lihat perubahan"}), blocks, all]);
+          wrap.addEventListener("toggle", function(){ if (wrap.open && !blocks.childNodes.length) renderDiffBlocks(blocks, h.diff); });
+          lines.push(wrap);
+        }
         var kids = [el("div", {"class": "grow"}, [el("div", {}, [el("b", {text: ACTION_LABEL[h.action] || h.action}),
           el("span", {"class": "small", text: "  ·  " + fmt(h.at) + " · " + who})])].concat(lines))];
         if (h.restorable) kids.push(el("button", {"class": "btn", type: "button", text: "Kembalikan ke sebelum ini", onclick: function(){

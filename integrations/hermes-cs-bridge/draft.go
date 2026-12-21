@@ -25,8 +25,11 @@ import (
 const (
 	maxHistory          = 200
 	maxHistorySnapshots = 30
-	sourceAdmin         = "admin"
-	sourceMCP           = "mcp"
+	// Only the newest entries keep their line comparison, to keep the file small.
+	maxHistoryDiffs = 50
+	maxDraftNotes   = 20
+	sourceAdmin     = "admin"
+	sourceMCP       = "mcp"
 )
 
 // Draft is a pending change set. Base is the live settings when the draft was
@@ -40,7 +43,22 @@ type Draft struct {
 	By        string    `json:"by"`
 	Source    string    `json:"source"`
 	Note      string    `json:"note,omitempty"`
+	// Notes are the notes of every update of the draft, oldest first; Note is
+	// the newest.
+	Notes []DraftNote `json:"notes,omitempty"`
 }
+
+// DraftNote is the note an update of the draft came with.
+type DraftNote struct {
+	At     time.Time `json:"at"`
+	By     string    `json:"by"`
+	Source string    `json:"source"`
+	Text   string    `json:"text"`
+}
+
+// errNoteRequired is returned when Claude (MCP) changes the draft without
+// saying what it changed and why.
+var errNoteRequired = errors.New("catatan wajib diisi: tulis singkat apa yang ditambah/diubah dan alasannya")
 
 // HistoryEntry is one change. Before is set when the entry replaced live
 // settings; such an entry can be restored.
@@ -53,6 +71,8 @@ type HistoryEntry struct {
 	Summary []string  `json:"summary"`
 	Note    string    `json:"note,omitempty"`
 	Before  *Settings `json:"before,omitempty"`
+	// Diff is the line comparison of the change (newest entries only).
+	Diff []FieldDiff `json:"diff,omitempty"`
 }
 
 type draftData struct {
@@ -296,10 +316,12 @@ type DraftView struct {
 	Changes   []string `json:"changes"`
 	Fields    []string `json:"fields"`
 	Conflicts []string `json:"conflicts"`
+	// Diff compares the live settings with the draft, line by line.
+	Diff []FieldDiff `json:"diff"`
 }
 
 func (ds *DraftStore) viewLocked() DraftView {
-	v := DraftView{Changes: []string{}, Fields: []string{}, Conflicts: []string{}}
+	v := DraftView{Changes: []string{}, Fields: []string{}, Conflicts: []string{}, Diff: []FieldDiff{}}
 	if ds.d.Draft == nil {
 		return v
 	}
@@ -315,6 +337,7 @@ func (ds *DraftStore) viewLocked() DraftView {
 	if c := ds.conflictsLocked(live); c != nil {
 		v.Conflicts = c
 	}
+	v.Diff = diffSettings(live, d.Settings, diffLinesView)
 	return v
 }
 
@@ -359,13 +382,19 @@ func (ds *DraftStore) logLocked(e HistoryEntry) {
 	}
 	// Keep the settings snapshot only on the newest entries; older entries
 	// stay as a log but can no longer be restored.
-	kept := 0
+	kept, diffs := 0, 0
 	for i := len(ds.d.History) - 1; i >= 0; i-- {
-		if ds.d.History[i].Before == nil {
+		h := &ds.d.History[i]
+		if len(h.Diff) > 0 {
+			if diffs++; diffs > maxHistoryDiffs {
+				h.Diff = nil
+			}
+		}
+		if h.Before == nil {
 			continue
 		}
 		if kept++; kept > maxHistorySnapshots {
-			ds.d.History[i].Before = nil
+			h.Before = nil
 		}
 	}
 }
@@ -385,9 +414,10 @@ func (ds *DraftStore) RecordSave(before, after Settings, by string, now time.Tim
 		return
 	}
 	b := cloneSettings(before)
+	diff := diffSettings(normalized(before), after, diffLinesHistory)
 	ds.mu.Lock()
 	defer ds.mu.Unlock()
-	ds.logLocked(HistoryEntry{At: now, By: by, Source: sourceAdmin, Action: "settings_save", Summary: changes, Before: &b})
+	ds.logLocked(HistoryEntry{At: now, By: by, Source: sourceAdmin, Action: "settings_save", Summary: changes, Before: &b, Diff: diff})
 	_ = ds.saveLocked()
 }
 
@@ -414,6 +444,10 @@ func (ds *DraftStore) Patch(changes map[string]json.RawMessage, note, by, source
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
+	note = truncate(strings.TrimSpace(note), 500)
+	if note == "" && source == sourceMCP {
+		return DraftView{}, errNoteRequired
+	}
 
 	ds.mu.Lock()
 	defer ds.mu.Unlock()
@@ -464,11 +498,16 @@ func (ds *DraftStore) Patch(changes map[string]json.RawMessage, note, by, source
 	}
 	d.Settings = next
 	d.UpdatedAt = now
-	if note = truncate(strings.TrimSpace(note), 500); note != "" {
+	if note != "" {
 		d.Note = note
+		d.Notes = append(d.Notes, DraftNote{At: now, By: by, Source: source, Text: note})
+		if n := len(d.Notes) - maxDraftNotes; n > 0 {
+			d.Notes = append([]DraftNote(nil), d.Notes[n:]...)
+		}
 	}
 	summary := describeChanges(prev, next)
-	ds.logLocked(HistoryEntry{At: now, By: by, Source: source, Action: "draft_update", Summary: summary, Note: note})
+	ds.logLocked(HistoryEntry{At: now, By: by, Source: source, Action: "draft_update", Summary: summary, Note: note,
+		Diff: diffSettings(prev, next, diffLinesHistory)})
 	if err := ds.saveLocked(); err != nil {
 		return DraftView{}, err
 	}
@@ -565,12 +604,15 @@ func (ds *DraftStore) Discard(by, source string, now time.Time) error {
 	if ds.d.Draft == nil {
 		return errNoDraft
 	}
-	summary := describeChanges(normalized(ds.settings.Get()), ds.d.Draft.Settings)
+	live := normalized(ds.settings.Get())
+	summary := describeChanges(live, ds.d.Draft.Settings)
+	diff := diffSettings(live, ds.d.Draft.Settings, diffLinesHistory)
+	note := ds.d.Draft.Note
 	for _, m := range ds.d.Draft.Settings.Media {
 		ds.removeDraftFileLocked(m.File)
 	}
 	ds.d.Draft = nil
-	ds.logLocked(HistoryEntry{At: now, By: by, Source: source, Action: "draft_discard", Summary: summary})
+	ds.logLocked(HistoryEntry{At: now, By: by, Source: source, Action: "draft_discard", Summary: summary, Note: note, Diff: diff})
 	return ds.saveLocked()
 }
 
@@ -613,6 +655,7 @@ func (ds *DraftStore) Apply(force bool, by string, now time.Time) (Settings, []s
 	}
 	next.Media = media
 	summary := describeChanges(live, next)
+	diff := diffSettings(live, next, diffLinesHistory)
 	saved, err := ds.settings.Replace(next, by, now)
 	if err != nil {
 		return Settings{}, nil, err
@@ -621,7 +664,7 @@ func (ds *DraftStore) Apply(force bool, by string, now time.Time) (Settings, []s
 	note := d.Note
 	ds.d.Draft = nil
 	ds.logLocked(HistoryEntry{At: now, By: by, Source: sourceAdmin, Action: "draft_apply", Summary: summary,
-		Note: note, Before: &before})
+		Note: note, Before: &before, Diff: diff})
 	if err := ds.saveLocked(); err != nil {
 		return saved, summary, err
 	}
@@ -679,10 +722,11 @@ func (ds *DraftStore) RestoreToDraft(id, by, source string, now time.Time) (Draf
 		return DraftView{}, errors.New("pengaturan sekarang sudah sama dengan versi itu")
 	}
 	when := entry.At.In(time.Local).Format("2 Jan 2006 15:04")
+	note := "Mengembalikan pengaturan sebelum perubahan " + when
 	ds.d.Draft = &Draft{Base: live, Settings: target, CreatedAt: now, UpdatedAt: now, By: by, Source: source,
-		Note: "Mengembalikan pengaturan sebelum perubahan " + when}
+		Note: note, Notes: []DraftNote{{At: now, By: by, Source: source, Text: note}}}
 	ds.logLocked(HistoryEntry{At: now, By: by, Source: source, Action: "restore_to_draft",
-		Summary: describeChanges(live, target), Note: ds.d.Draft.Note})
+		Summary: describeChanges(live, target), Note: note, Diff: diffSettings(live, target, diffLinesHistory)})
 	if err := ds.saveLocked(); err != nil {
 		return DraftView{}, err
 	}

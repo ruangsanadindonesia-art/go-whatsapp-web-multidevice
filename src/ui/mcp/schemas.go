@@ -181,7 +181,7 @@ const csaiWriteSchema = `{
   "properties": {
     "action": {"type": "string", "enum": ["update_draft","discard_draft","upload_image","delete_image","restore_history","analyze_learning","save_lesson"]},
     "changes": {"type": "object", "minProperties": 1, "description": "update_draft: top-level settings keys with their full new value"},
-    "note": {"type": "string", "maxLength": 500, "description": "update_draft: short reason shown to the admin"},
+    "note": {"type": "string", "minLength": 1, "maxLength": 500, "description": "update_draft (required): what was added or changed, and why, in Indonesian; shown to the admin at the top of the draft"},
     "code": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$", "description": "upload_image/delete_image: image code used as [[GAMBAR:code]]"},
     "image_url": {"type": "string", "description": "upload_image: public http(s) URL of a JPG/PNG/WEBP up to 5 MB"},
     "description": {"type": "string", "maxLength": 500, "description": "upload_image: when the AI should send the image"},
@@ -194,7 +194,7 @@ const csaiWriteSchema = `{
     "example": {"type": "string", "description": "save_lesson: example wording (optional)"}
   },
   "allOf": [
-    {"if": {"properties": {"action": {"const": "update_draft"}}}, "then": {"required": ["changes"]}},
+    {"if": {"properties": {"action": {"const": "update_draft"}}}, "then": {"required": ["changes", "note"]}},
     {"if": {"properties": {"action": {"const": "upload_image"}}}, "then": {"required": ["code","image_url","description"]}},
     {"if": {"properties": {"action": {"const": "delete_image"}}}, "then": {"required": ["code"]}},
     {"if": {"properties": {"action": {"const": "restore_history"}}}, "then": {"required": ["history_id"]}},
