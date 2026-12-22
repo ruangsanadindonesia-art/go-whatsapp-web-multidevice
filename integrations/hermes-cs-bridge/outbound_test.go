@@ -346,3 +346,40 @@ func TestOutboundUnseenChatAllowedByDefault(t *testing.T) {
 		t.Fatal("follow-up to admin-started chat was not sent")
 	}
 }
+
+func TestRegistrationNotices(t *testing.T) {
+	b, snd, store, sink, clock := outboundFixture(t)
+	// Acknowledgement to the registrant: a normal lead message with context.
+	if rec := sendOutbound(t, b, "Terima kasih sudah mendaftar.", purposeRegistrationAck, 0); rec.Code != 200 {
+		t.Fatalf("registration ack failed: %d %s", rec.Code, rec.Body)
+	}
+	if evs := sink.find("message.out"); len(evs) != 1 || evs[0].Data["purpose"] != purposeRegistrationAck {
+		t.Fatalf("ack event incorrect: %+v", evs)
+	}
+	prompt := buildSystemPrompt(b.settings.Get(), "Fulan", *clock, false, store.RecentOutbound(user, *clock))
+	if !strings.Contains(prompt, "konfirmasi otomatis bahwa form pendaftaran") {
+		t.Fatal("registration ack prompt context missing")
+	}
+	outboundError(t, sendOutbound(t, b, "x", purposeRegistrationAck, 5), 400, "invalid: reference_id")
+
+	// Staff notice: may go to an admin chat (never seen, even paused), and is
+	// not reported to the Dashboard as a CRM event.
+	admin := "628111@s.whatsapp.net"
+	if err := store.SetPause(admin, clock.Add(time.Hour), "admin"); err != nil {
+		t.Fatal(err)
+	}
+	rec := outboundRequestFor(t, b, "/api/outbound", "Bearer "+outboundTestToken,
+		requestJSON(admin, "Pendaftar baru via form", purposeRegistrationAdmin, 0))
+	if rec.Code != 200 {
+		t.Fatalf("admin notice failed: %d %s", rec.Code, rec.Body)
+	}
+	if got := snd.all(); len(got) != 2 || got[1].to != admin {
+		t.Fatalf("admin notice not sent to admin chat: %+v", got)
+	}
+	if evs := sink.find("message.out"); len(evs) != 1 {
+		t.Fatalf("admin notice must not emit a CRM event: %+v", evs)
+	}
+	// Other purposes still refuse admin chats.
+	outboundError(t, outboundRequestFor(t, b, "/api/outbound", "Bearer "+outboundTestToken,
+		requestJSON(admin, "x", purposeRegistrationAck, 0)), 400, "invalid: chat admin")
+}

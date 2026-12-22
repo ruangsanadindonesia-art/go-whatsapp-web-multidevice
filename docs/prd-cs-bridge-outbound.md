@@ -81,7 +81,7 @@ Content-Type: application/json
 | `chat_id` | ya | JID chat lead, sama dengan `chat_id` di event ingest. Berakhiran `@s.whatsapp.net` atau `@lid` |
 | `text` | ya | 1–1000 karakter (rune) setelah trim. Teks final yang sudah disetujui manusia |
 | `reference_id` | tidak | `lead_followups.id` untuk `purpose=followup`; `0` untuk tujuan lain |
-| `purpose` | ya | `followup` atau `payment_verified`. Nilai lain → 400 |
+| `purpose` | ya | `followup`, `payment_verified`, `registration_ack` (konfirmasi form pendaftaran ke pendaftar) atau `registration_admin` (pemberitahuan form baru ke staf). Nilai lain → 400. `registration_admin` boleh ke chat admin, tidak dicek jeda/pernah-masuk, dan tidak dikirim balik sebagai event `message.out` |
 
 Body maksimal 16 KB. Field yang tidak dikenal diabaikan.
 
