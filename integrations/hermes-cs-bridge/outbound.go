@@ -35,6 +35,24 @@ func outboundKey(req outboundRequest) (string, time.Duration) {
 	return req.Purpose + ":" + req.ChatID + ":" + hex.EncodeToString(digest[:8]), outboundTextWindow
 }
 
+// Outbound purposes the Dashboard may send. registration_admin is a staff
+// notice about a new form submit: it may go to an admin chat, is not a lead
+// conversation, and is not reported back to the Dashboard as a CRM event.
+const (
+	purposeFollowup          = "followup"
+	purposePaymentVerified   = "payment_verified"
+	purposeRegistrationAck   = "registration_ack"
+	purposeRegistrationAdmin = "registration_admin"
+)
+
+func knownOutboundPurpose(p string) bool {
+	switch p {
+	case purposeFollowup, purposePaymentVerified, purposeRegistrationAck, purposeRegistrationAdmin:
+		return true
+	}
+	return false
+}
+
 func intString(v int64) string {
 	return strconv.FormatInt(v, 10)
 }
@@ -63,15 +81,16 @@ func (b *Bridge) handleOutbound(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusBadRequest, "invalid: chat_id harus JID lead personal")
 		return
 	}
-	if isAdmin(b.settings.Get(), normalizePhone(req.ChatID)) {
-		jsonErr(w, http.StatusBadRequest, "invalid: chat admin")
-		return
-	}
-	if req.Purpose != "followup" && req.Purpose != "payment_verified" {
+	if !knownOutboundPurpose(req.Purpose) {
 		jsonErr(w, http.StatusBadRequest, "invalid: purpose tidak dikenal")
 		return
 	}
-	if req.ReferenceID < 0 || (req.Purpose == "payment_verified" && req.ReferenceID != 0) {
+	staffNotice := req.Purpose == purposeRegistrationAdmin
+	if !staffNotice && isAdmin(b.settings.Get(), normalizePhone(req.ChatID)) {
+		jsonErr(w, http.StatusBadRequest, "invalid: chat admin")
+		return
+	}
+	if req.ReferenceID < 0 || (req.Purpose != purposeFollowup && req.ReferenceID != 0) {
 		jsonErr(w, http.StatusBadRequest, "invalid: reference_id")
 		return
 	}
@@ -93,7 +112,7 @@ func (b *Bridge) handleOutbound(w http.ResponseWriter, r *http.Request) {
 	// Optional anti-broadcast guard (OUTBOUND_REQUIRE_SEEN_CHAT=true): only
 	// chats that wrote to this CS number first. Off by default so leads an
 	// admin contacted first from the CS phone can be followed up too.
-	if b.cfg.OutboundRequireSeenChat && !b.store.HasSeenLeadChat(req.ChatID) {
+	if !staffNotice && b.cfg.OutboundRequireSeenChat && !b.store.HasSeenLeadChat(req.ChatID) {
 		jsonErr(w, http.StatusBadRequest, "invalid: chat belum pernah masuk")
 		return
 	}
@@ -103,7 +122,7 @@ func (b *Bridge) handleOutbound(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, http.StatusOK, map[string]any{"wa_message_id": rec.MessageID, "duplicate": true})
 		return
 	}
-	if _, paused := b.store.PausedUntil(req.ChatID, now); paused {
+	if _, paused := b.store.PausedUntil(req.ChatID, now); paused && !staffNotice {
 		jsonErr(w, http.StatusConflict, "paused")
 		return
 	}
@@ -134,7 +153,7 @@ func (b *Bridge) handleOutbound(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, http.StatusOK, map[string]any{"wa_message_id": rec.MessageID, "duplicate": true})
 		return
 	}
-	if _, paused := b.store.PausedUntil(req.ChatID, b.now()); paused {
+	if _, paused := b.store.PausedUntil(req.ChatID, b.now()); paused && !staffNotice {
 		jsonErr(w, http.StatusConflict, "paused")
 		return
 	}
@@ -149,14 +168,16 @@ func (b *Bridge) handleOutbound(w http.ResponseWriter, r *http.Request) {
 	b.rememberSent(id)
 	at := b.now()
 	persistErr := b.store.RecordOutbound(key, req.ChatID, id, req.Text, req.Purpose, at, expiry)
-	ref := b.leadFor(req.ChatID)
-	b.emit(ref, "message.out", eventIDFor("out", id), at, map[string]any{
-		"wa_message_id": id,
-		"body": req.Text,
-		"sender": "followup",
-		"reference_id": req.ReferenceID,
-		"purpose": req.Purpose,
-	})
+	if !staffNotice {
+		ref := b.leadFor(req.ChatID)
+		b.emit(ref, "message.out", eventIDFor("out", id), at, map[string]any{
+			"wa_message_id": id,
+			"body": req.Text,
+			"sender": "followup",
+			"reference_id": req.ReferenceID,
+			"purpose": req.Purpose,
+		})
+	}
 	if persistErr != nil {
 		// Sending succeeded. Emit the CRM event even if local idempotency
 		// persistence failed; the caller must be alerted to this uncertainty.

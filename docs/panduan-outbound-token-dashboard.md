@@ -83,7 +83,7 @@ Jika perlu pengujian HTTP manual, jalankan pada host menggunakan token dari konf
 |---|---|
 | 404 `disabled` atau endpoint tidak ada | `OUTBOUND_TOKEN` belum terpasang, konfigurasi belum dimuat, atau bridge belum di-deploy |
 | 401 `unauthorized` | Dua nilai token tidak sama atau header Authorization tidak terkirim |
-| 400 `invalid` | JID harus personal dan pernah terlihat, teks 1–1000 karakter, purpose hanya `followup` / `payment_verified` |
+| 400 `invalid` | JID harus personal dan pernah terlihat, teks 1–1000 karakter, purpose hanya `followup` / `payment_verified` / `registration_ack` / `registration_admin` |
 | 400 `marker` | Hapus marker seperti `[[FORM]]` dari teks final yang disetujui |
 | 409 `paused` | Admin mengambil alih chat; tunggu sampai jeda berakhir |
 | 409 `busy` | Ada pesan baru, debounce, atau giliran Hermes aktif; Dashboard akan retry |
